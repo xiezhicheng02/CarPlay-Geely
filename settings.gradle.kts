@@ -41,6 +41,8 @@ dependencyResolutionManagement {
 }
 rootProject.name = "CarPlay-Geely"
 include(":app")
+include(":vehicle-api")
+include(":vehicle-bridge")
 
 
 

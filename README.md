@@ -10,7 +10,7 @@
 
 | 项 | 状态 |
 |---|---|
-| 工程状态 | 可编译：`:app:assembleDebug`、`:app:lintDebug` 通过 |
+| 工程状态 | 可编译：`:app:assembleDebug`、`:vehicle-api:assembleDebug`、`:vehicle-bridge:assembleDebug`、`:app:lintDebug` 通过 |
 | 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体信息；协议/车辆桥为占位）、`core/view/design` 主题骨架 |
 | 未开始 | `feature/*` 各屏、`navigation`、设计系统组件与品牌色、协议栈接入 |
 
@@ -29,7 +29,7 @@
 | 仓库 | 阿里云镜像优先 + 官方兜底（见 `settings.gradle.kts`） |
 | compileSdk / targetSdk | 37 / 37 |
 | minSdk | 28 |
-| 模块 | 单模块 `:app` |
+| 模块 | 多模块：`:app`（应用）+ `:vehicle-api`（车辆契约库）+ `:vehicle-bridge`（独立车桥 APK） |
 | 异步/状态 | Kotlin Coroutines + `StateFlow` / `Flow` |
 | 持久化 | DataStore Preferences 1.3.0 |
 
@@ -72,14 +72,45 @@ CarPlayGeely/
 │       │   └── ...                         feature/*、navigation/* 尚未创建
 │       │
 │       └── res/                            图标、主题、备份规则等资源
+├── vehicle-api/                            车辆契约库（AIDL + 客户端 + profile DTO）
+│   ├── build.gradle.kts
+│   └── src/main/{aidl,java}/               com.geely.desktop.vehicle.properties + VehicleBridgeClient
+├── vehicle-bridge/                         独立车桥 APK（实现方，安装到车机）
+│   ├── build.gradle.kts
+│   └── src/main/{aidl,java,res}/           OneOS input AIDL、属性读取、4 套车型 profile
 ├── gradle/libs.versions.toml               Version Catalog
 ├── build.gradle.kts                        根构建脚本（插件声明）
-└── settings.gradle.kts                     仓库配置 + include(":app")
+└── settings.gradle.kts                     仓库配置 + include(":app", ":vehicle-api", ":vehicle-bridge")
 ```
 
-> 没有多模块：`app/` 是唯一 Gradle 模块，包边界靠约定 + 文末机检命令保证。
+> 多模块：`:app` 是应用模块；`:vehicle-api` 是车辆契约库（被 `:app` 依赖）；`:vehicle-bridge` 是要单独安装到车机的车桥 APK（实现 `:vehicle-api` 契约，不被 `:app` 依赖）。
 
 ---
+
+## 模块划分（多模块）
+
+| 模块 | 类型 | 职责 | 依赖 |
+|---|---|---|---|
+| `:app` | Android application | 应用壳：Application / Activity / Compose / RepositoryProvider，后续 `feature/*` 页面。applicationId `com.xiezhicheng.carplay`。 | `:vehicle-api` + Compose / DataStore |
+| `:vehicle-api` | Android library（contracts-only） | 车辆桥公开契约：AIDL `com.geely.desktop.vehicle.properties`（`IVehicleProperties` / `IVehicleSteeringCallback`）、`VehicleBridgeClient`（绑定服务、status / presets / readProperties / saveProfile / scanReport）、profile DTO（`VehicleField`、`VehiclePropertyBinding`、`VehiclePropertyProfile`、`VehiclePropertyProfiles`、`ReportPropertyImporter`），以及 `VehicleSteeringClient` / `VehicleProjectionClient` / `VehicleAudioOutputMode`。**不放厂商地址表与实现**。 | `androidx-core-ktx` |
+| `:vehicle-bridge` | Android application（独立安装） | 车桥实现 APK `com.geely.desktop.vehicle.bridge`：内部持有 ECARX / OneOS / VHAL 读取细节；AIDL 服务 `VehiclePropertiesService`、属性读取（adapt_api / ecarx_service / gd_vehicle_bridge）、4 套车型 profile JSON（博越 L FX11 / G636、星越 L KX11、银河 L6）、方向盘按键桥、仪表投屏租约、开机与授权辅助接收器。targetSdk 30（对齐 Android 11 车机）。 | `:vehicle-api` |
+
+约定：
+
+- `:app` 只依赖 `:vehicle-api`，**不依赖** `:vehicle-bridge`（车桥是要装到车机的独立 APK，不是 classpath 依赖）。
+- 厂商差异只允许出现在 `:vehicle-bridge`；`VehicleField` 等契约字段跨车型稳定。
+- 新增车型：在 `vehicle-bridge/src/main/res/raw/` 增加 JSON profile，并在 `Profiles.kt` 注册；App 侧不改代码。
+- 车桥读取必须在子线程；字段缺失返回 null（`READ_OK` 校验），App 侧不要用 0 兜底。
+- `:vehicle-api` 保持“契约 + 客户端”单薄：不引入 Compose，不依赖 `:app`。
+
+```powershell
+# 构建三个模块
+.\gradlew.bat :vehicle-api:assembleDebug :vehicle-bridge:assembleDebug :app:assembleDebug
+
+# 车机安装顺序：先车桥，后 App
+adb install -r vehicle-bridge\build\outputs\apk\debug\vehicle-bridge-debug.apk
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+```
 
 ## 分层与依赖
 
@@ -103,6 +134,12 @@ CarPlayGeely/
         └──────────────────────────────┘
 ```
 
+模块间 Gradle 依赖：
+
+- `:app` → `:vehicle-api`（契约；App 不依赖车桥实现）
+- `:vehicle-bridge` → `:vehicle-api`（实现契约）
+- `:vehicle-bridge` 不是 `:app` 的 classpath 依赖，而是要单独安装到车机的 APK。
+
 三条铁律：
 
 1. `core/model` **不 import 任何 Android 类**（`android.*`、`androidx.*`、`R`）。
@@ -123,6 +160,8 @@ CarPlayGeely/
 | `core/data/system` | 系统/协议/车辆数据的采集与回流 | Android SDK、`core/model` | `core/data/store`、UI |
 | `core/view/design` | 颜色/字体/主题 | Compose、Material3 | 数据层、业务概念 |
 | `feature/<x>`（待建） | 一屏的完整实现（Screen + ViewModel + UiState） | 上面全部 + 自己 | 被别的 feature 直接引用 |
+| `:vehicle-api` | 车辆桥公开契约：AIDL、`VehicleBridgeClient`、profile DTO | 仅 androidx-core-ktx | 厂商地址表、UI、`:app` |
+| `:vehicle-bridge` | 车桥实现 APK：ECARX/OneOS 读取、按键、投屏租约、车型 profile | `:vehicle-api` | `:app`、Compose |
 
 ---
 
@@ -250,7 +289,7 @@ CarPlayGeely/
 
 ```powershell
 # 编译
-.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :vehicle-api:assembleDebug :vehicle-bridge:assembleDebug :app:assembleDebug
 
 # 静态检查
 .\gradlew.bat :app:lintDebug
@@ -330,7 +369,7 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 ## 与 xcertplay 的关系
 
-**阶段一（当前）：零依赖。** 本项目只有 UI 骨架与数据模型，不碰 xcertplay 源码。
+**阶段一（当前）：零依赖 xcertplay 源码。** 本项目只有 UI 骨架、数据模型与自带的车辆桥模块；`vehicle-api` / `vehicle-bridge` 已从 Diplay-Geely 迁入，不碰 xcertplay 源码。
 
 **阶段二（跑真投屏）：AAR 接入。** 在 xcertplay 侧发布到 `mavenLocal()`：
 
