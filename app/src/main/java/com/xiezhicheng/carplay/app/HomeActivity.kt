@@ -4,51 +4,123 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import com.xiezhicheng.carplay.core.data.system.AndroidSystemSource
+import com.xiezhicheng.carplay.core.model.BluetoothMediaInfo
+import com.xiezhicheng.carplay.core.model.BluetoothPlayState
+import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import com.xiezhicheng.carplay.core.view.design.CarPlayGeelyTheme
-
-
-
-
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * 首屏页面
+ *
+ * 目前作为 `AndroidSystemSource` 的联调界面：展示车机当前媒体信息（歌名 / 歌手 / 播放状态），
+ * 未授予“通知使用权”时给出入口。
  */
 class HomeActivity : ComponentActivity() {
+
+    private val systemFlow = MutableStateFlow(CarSystemInfo())
+    private lateinit var systemSource: AndroidSystemSource
+
+    private var hasMediaAccess by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        systemSource = AndroidSystemSource(applicationContext, systemFlow, lifecycleScope)
+        hasMediaAccess = systemSource.hasMediaSessionAccess()
+
         setContent {
             CarPlayGeelyTheme {
+                val systemInfo by systemFlow.collectAsState()
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
+                    HomeContent(
+                        media = systemInfo.bluetoothMediaInfo,
+                        hasMediaAccess = hasMediaAccess,
+                        onRequestMediaAccess = systemSource::openMediaSessionAccessSettings,
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        systemSource.startObserve()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 用户可能刚在系统设置里授予“通知使用权”，回到页面时补一次
+        hasMediaAccess = systemSource.hasMediaSessionAccess()
+        systemSource.refreshMediaSessions()
+    }
+
+    override fun onStop() {
+        systemSource.stopObserve()
+        super.onStop()
+    }
 }
 
 @Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
+private fun HomeContent(
+    media: BluetoothMediaInfo,
+    hasMediaAccess: Boolean,
+    onRequestMediaAccess: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.padding(24.dp)) {
+        Text(text = "车机媒体", style = MaterialTheme.typography.headlineSmall)
+        Spacer(modifier = Modifier.height(16.dp))
 
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    CarPlayGeelyTheme {
-        Greeting("Android")
+        Text(
+            text = media.title.ifBlank { "暂无媒体" },
+            style = MaterialTheme.typography.titleLarge
+        )
+        if (media.artist.isNotBlank()) {
+            Text(
+                text = media.artist,
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+        Text(
+            text = when (media.playState) {
+                BluetoothPlayState.PLAYING -> "播放中"
+                BluetoothPlayState.PAUSED -> "已暂停"
+                BluetoothPlayState.STOPPED -> "未播放"
+            },
+            style = MaterialTheme.typography.bodyMedium
+        )
+
+        if (!hasMediaAccess) {
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "读取歌名需要“通知使用权”（只读媒体会话，不读取通知内容）",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(onClick = onRequestMediaAccess) {
+                Text(text = "授予通知使用权")
+            }
+        }
     }
 }

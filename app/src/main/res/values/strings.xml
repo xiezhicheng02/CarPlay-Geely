@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">CarPlay-Geely</string>
+    <string name="media_listener_label">CarPlay-Geely 媒体信息</string>
 </resources>

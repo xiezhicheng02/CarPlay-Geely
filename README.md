@@ -11,10 +11,10 @@
 | 项 | 状态 |
 |---|---|
 | 工程状态 | 可编译：`:app:assembleDebug`、`:app:lintDebug` 通过 |
-| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源骨架（Android 系统源已实现，协议/车辆桥为占位）、`core/view/design` 主题骨架 |
+| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体信息；协议/车辆桥为占位）、`core/view/design` 主题骨架 |
 | 未开始 | `feature/*` 各屏、`navigation`、设计系统组件与品牌色、协议栈接入 |
 
-首页目前仍是模板占位（`HomeActivity` 里的 Greeting），下一步按本文第 9 节推进。
+首页目前是媒体信息联调页（`HomeActivity`：歌名/歌手/播放状态 + 通知使用权入口），`feature/home` 落地时替换。
 
 ---
 
@@ -60,7 +60,8 @@ CarPlayGeely/
 │       │   │   │   ├── store/
 │       │   │   │   │   └── SettingsRepository.kt  DataStore 持久化实现（唯一落盘点）
 │       │   │   │   └── system/
-│       │   │   │       ├── AndroidSystemSource.kt Android 标准 API 数据源（主屏+仪表屏尺寸/旋转/安全区、定位、蓝牙媒体占位）
+│       │   │   │       ├── AndroidSystemSource.kt Android 标准 API 数据源（主屏+仪表屏尺寸/旋转/安全区、定位、MediaSession 媒体信息 + A2DP 兜底）
+│       │   │   │       ├── MediaNotificationListenerService.kt 仅申请“通知使用权”，供 MediaSessionManager 读取车机音乐会话
 │       │   │   │       ├── CarPlayProtocolSource.kt CarPlay iAP2 协议数据源（占位，供协议栈回调）
 │       │   │   │       └── VehicleBridgeSource.kt  车辆私有桥接数据源（占位，CAN/AIDL）
 │       │   │   └── view/design/            设计系统骨架
@@ -184,12 +185,17 @@ CarPlayGeely/
 
 | 文件 | 数据来源 | 当前实现 |
 |---|---|---|
-| `AndroidSystemSource.kt` | Android 标准 API | **已实现**：主中控屏 + 仪表屏的尺寸/旋转/DPI/安全区（`DisplayManager.DisplayListener` + `WindowMetrics`，API28 兜底；仪表屏按名称关键字 / `FLAG_PRIVATE` / 首个有效非默认屏识别）；定位经纬度/时间戳（GPS→NETWORK 回退，权限守卫）；蓝牙 A2DP 媒体广播为**占位**（TODO 接真实 AVRCP Action） |
+| `AndroidSystemSource.kt` | Android 标准 API | **已实现**：主中控屏 + 仪表屏尺寸/旋转/DPI/安全区；定位经纬度/时间戳；媒体信息走 `MediaSessionManager`（`OnActiveSessionsChangedListener` + `MediaController.Callback`，读歌名/歌手/专辑/播放状态），无会话时用 A2DP Sink 广播兜底（只有播放状态） |
+| `MediaNotificationListenerService.kt` | 系统通知监听 | 仅用于申请“通知使用权”，本身不读取/不保存通知内容；`MediaSessionManager.getActiveSessions` 依赖它 |
 | `CarPlayProtocolSource.kt` | CarPlay iAP2 协议栈 | 占位：提供 `onCarPlayConnected` / `onCarPlayAudioChanged` / `onCarPlayDisconnected` 三个回调供协议层调用 |
 | `VehicleBridgeSource.kt` | 车机私有 AIDL / CAN 桥 | 占位：`startObserve/stopObserve` 待绑定厂商服务；`onVehicleStateUpdate` / `onVehicleBridgeDisconnect` 供桥接回调 |
 
 要点：
 
+- 媒体会话选择顺序：**正在播放的会话 → 当前会话（仍在列表里，避免多 App 切换时跳）→ 暂停的会话 → 清空**，并过滤本 App 包名；播放状态映射为 `BluetoothPlayState`（`PLAYING/BUFFERING/CONNECTING → PLAYING`，`PAUSED/STOPPED/NONE → PAUSED`，其余 `STOPPED`）。
+- 读歌名需要**通知使用权**：`Settings.Secure("enabled_notification_listeners")` 含本 App 服务，或系统签名 `MEDIA_CONTENT_CONTROL`；未授权时会降级为 A2DP 播放状态，并只打一次日志，不 crash。授权入口：`AndroidSystemSource.openMediaSessionAccessSettings()`（跳系统“通知使用权”页）。
+- 建立 CarPlay 会话后，`CarPlayProtocolSource`（iAP2 元数据）会覆盖 `CarSystemInfo.bluetoothMediaInfo`；普通蓝牙音乐（A2DP）才走 MediaSession/A2DP 兜底。
+- A2DP Sink 广播仅作为兜底：`android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED` 与 `...PLAYING_STATE_CHANGED`（`STATE_PLAYING=10`、`STATE_NOT_PLAYING=11`）；已有 MediaSession 时忽略这两路广播，避免状态互相覆盖。
 - `AndroidSystemSource` 屏幕监听同时维护两块屏：`Display.DEFAULT_DISPLAY` → `mainHubDisplayState`（`DisplayId.MAIN_HU`）；另一块屏优先按名称关键字（`cluster`/`instrument`/`dashboard`/`gauge`/`仪表` 等）、再按 `FLAG_PRIVATE`、最后按首个有效非默认屏识别为仪表屏 → `instrumentDisplayState`（`DisplayId.INSTRUMENT`）。`onDisplayAdded/Removed` 会全量刷新；找不到仪表屏（手机/模拟器）时写回空状态。
 - 旋转映射：`ROTATION_0/180 → PORTRAIT`、`ROTATION_90 → LANDSCAPE`、`ROTATION_270 → LANDSCAPE_REVERSE`（模型无"反向竖屏"，180° 归 PORTRAIT）。
 - 定位/蓝牙权限均需在 Manifest 与运行时同时处理：Manifest 已声明 `ACCESS_COARSE/FINE_LOCATION`；未授予时数据源直接跳过，不 crash、不刷 lint。
@@ -210,6 +216,7 @@ CarPlayGeely/
 - 单 Activity（`.app.HomeActivity`，launcher，`exported=true`）；
 - `Application` 指向 `.app.CarPlayGeelyApp`；
 - 已声明的权限：`ACCESS_COARSE_LOCATION`、`ACCESS_FINE_LOCATION`；
+- 已声明服务：`.core.data.system.MediaNotificationListenerService`（`BIND_NOTIFICATION_LISTENER_SERVICE`，仅用于申请通知使用权，`exported=true` 但受系统权限保护）；
 - 主题 `Theme.CarPlayGeely` 继承 `android:Theme.Material.Light.NoActionBar`，Compose 内主题由 `CarPlayGeelyTheme` 决定。
 
 ---
@@ -257,6 +264,24 @@ adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity
 
 Release 构建已开启 R8（`optimization { enable = true }`，`packageScope = androidx/kotlin/kotlinx`）。
 
+### 媒体信息（通知使用权）
+
+车机上其他音乐 App 的歌名/歌手通过 MediaSession 读取，需要先授予“通知使用权”：
+
+1. App 内点击“授予通知使用权”（`AndroidSystemSource.openMediaSessionAccessSettings()`）；或
+2. 系统设置 → 通知与状态栏 → 通知使用权 → 勾选“CarPlay-Geely 媒体信息”；或
+3. 调试时用命令：
+
+```powershell
+# 授予通知使用权（组件名可用 `adb shell dumpsys package com.xiezhicheng.carplay | findstr MediaNotificationListenerService` 确认）
+adb shell cmd notification allow_listener com.xiezhicheng.carplay/com.xiezhicheng.carplay.core.data.system.MediaNotificationListenerService
+
+# 确认车机上的活跃媒体会话（歌名/包名/播放状态都会打印）
+adb shell dumpsys media_session | findstr /i "package= state="
+```
+
+未授权时 `AndroidSystemSource` 会降级为 A2DP Sink 广播（只有“播放中/未播放”，没有歌名），不会 crash。
+
 ---
 
 ## 机检命令
@@ -297,7 +322,7 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 4. **`feature/wizard`**：无线连接三步向导（选择手机 → 网络方式 → 连接进度）。
 5. **`feature/usb`**：USB 接入页。
 6. **`navigation`**：第二屏稳定后引入路由/返回栈；两屏阶段可先 `if/else`。
-7. **数据源接真数据**：`AndroidSystemSource` 补蓝牙 AVRCP、屏幕亮度（主屏/仪表屏尺寸与旋转已覆盖）；`CarPlayProtocolSource` 由协议栈回调；`VehicleBridgeSource` 绑定厂商 AIDL。
+7. **数据源接真数据**：`AndroidSystemSource` 屏幕/定位/媒体（MediaSession + A2DP 兜底）已覆盖，剩余屏幕亮度；`CarPlayProtocolSource` 由协议栈回调；`VehicleBridgeSource` 绑定厂商 AIDL。
 8. **性能与验收**：竖屏 1440x1920 与横屏布局、夜间/白天两套截图、冷启动时间。
 
 ---
@@ -321,4 +346,4 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 ## 待确认
 
 - `AndroidSystemSource` / `CarPlayProtocolSource` / `VehicleBridgeSource` 目前位于 `core/data/system/`。若按"系统能力"语义继续收敛，可整体上移到 `core/system/`；本次 README 以现有路径为准。
-- `HomeActivity` 仍是 Greeting 模板，`feature/home` 落地时替换。
+- `HomeActivity` 目前是媒体信息联调页（歌名/歌手/播放状态 + 通知使用权入口），`feature/home` 落地时替换。

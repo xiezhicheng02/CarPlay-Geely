@@ -2,6 +2,7 @@ package com.xiezhicheng.carplay.core.data.system
 
 import android.Manifest
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,10 +12,16 @@ import android.hardware.display.DisplayManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import android.view.Surface
 import android.view.WindowInsets
@@ -28,24 +35,43 @@ import com.xiezhicheng.carplay.core.model.DisplayId
 import com.xiezhicheng.carplay.core.model.DisplayOrientation
 import com.xiezhicheng.carplay.core.model.SafeInset
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+
+private val mainHandler = Handler(Looper.getMainLooper())
 
 /**
- * 读取Android标准系统API数据源
- * 屏幕信息、普通蓝牙A2DP媒体、定位位置
+ * 读取 Android 标准系统 API 数据源
+ *
+ * 覆盖三类数据：
+ * 1. 屏幕信息：主中控屏 + 仪表屏的尺寸 / DPI / 旋转 / 安全区；
+ * 2. 定位：经纬度与时间戳（GPS → NETWORK 回退）；
+ * 3. 媒体：通过 MediaSessionManager 读取车机当前活跃的媒体会话（歌名 / 歌手 / 专辑 / 播放状态），
+ *    并在没有媒体会话时用 A2DP Sink 广播兜底（只能拿到“播放中/未播放”，拿不到元数据）。
+ *
+ * 说明：
+ * - MediaSession 路线需要用户授予“通知使用权”。未授权时 `getActiveSessions` 会抛 SecurityException，
+ *   本类会降级到 A2DP 状态，不 crash、不反复刷日志。
+ * - 蓝牙媒体信息统一写入 [CarSystemInfo.bluetoothMediaInfo]；建立 CarPlay 会话后由
+ *   CarPlayProtocolSource 覆盖（iAP2 元数据更完整）。
  */
 class AndroidSystemSource(
     private val context: Context,
     private val carSystemMutableFlow: MutableStateFlow<CarSystemInfo>,
-    private val scope: CoroutineScope
+    @Suppress("unused") private val scope: CoroutineScope
 ) {
+    private val app = context.applicationContext
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    // ---------------------------------------------------------------------
+    // 屏幕
+    // ---------------------------------------------------------------------
 
-    /** 屏幕旋转/尺寸变化监听：只在主中控屏(DEFAULT_DISPLAY)变化时刷新 */
+    private var displayManager: DisplayManager? = null
+
+    /**
+     * 屏幕旋转 / 尺寸 / 安全区变化监听。
+     * DisplayManager 的回调需要指定 Handler，这里统一挂主线程。
+     */
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
             refreshDisplays()
@@ -63,20 +89,20 @@ class AndroidSystemSource(
         }
     }
 
-    private var displayManager: DisplayManager? = null
-    private var locationListener: LocationListener? = null
-    private var bluetoothMediaReceiver: BroadcastReceiver? = null
-    private var bluetoothReceiverRegistered = false
-
-    /** 开启监听 */
-    fun startObserve() {
-        observeDisplay()
-        observeLocation()
-        observeBluetoothA2dpMedia()
+    /**
+     * 注册 DisplayListener，并立即读取一次主中控屏状态。
+     */
+    private fun observeDisplay() {
+        if (displayManager != null) {
+            Log.i(TAG, "observeDisplay: 已注册过屏幕监听，忽略重复调用")
+            return
+        }
+        displayManager = app.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        displayManager?.registerDisplayListener(displayListener, mainHandler)
+        refreshDisplays()
     }
 
-    /** 停止监听，释放资源 */
-    fun stopObserve() {
+    fun stopObserveDisplay() {
         displayManager?.let {
             try {
                 it.unregisterDisplayListener(displayListener)
@@ -84,69 +110,430 @@ class AndroidSystemSource(
             }
         }
         displayManager = null
+    }
 
-        locationListener?.let {
-            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    // ---------------------------------------------------------------------
+    // 定位
+    // ---------------------------------------------------------------------
+
+    private var locationManager: LocationManager? = null
+
+    private val locationListener: LocationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            // MutableStateFlow.update{} 本身线程安全，这里直接更新
+            carSystemMutableFlow.update { old ->
+                val info = old.locationWeatherInfo.copy(
+                    timestampMs = System.currentTimeMillis(),
+                    latitude = location.latitude,
+                    longitude = location.longitude
+                )
+                old.copy(locationWeatherInfo = info)
+            }
+        }
+
+        override fun onProviderEnabled(provider: String) = Unit
+        override fun onProviderDisabled(provider: String) = Unit
+    }
+
+    /**
+     * 监听定位，更新经纬度与时间戳；城市名/地址/天气需要上层逆地理编码或联网接口。
+     */
+    private fun observeLocation() {
+        if (!hasLocationPermission()) {
+            Log.w(TAG, "observeLocation: 缺少定位权限，跳过")
+            return
+        }
+        if (locationManager != null) {
+            Log.i(TAG, "observeLocation: 已注册过定位监听，忽略重复调用")
+            return
+        }
+        locationManager = app.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val manager = locationManager ?: return
+        // 优先 GPS；不可用则退网络定位
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        for (provider in providers) {
             try {
-                lm?.removeUpdates(it)
+                if (!manager.isProviderEnabled(provider)) continue
+                manager.requestLocationUpdates(
+                    provider,
+                    LOCATION_INTERVAL_MS,
+                    LOCATION_MIN_DISTANCE_M,
+                    locationListener
+                )
+                break
+            } catch (e: SecurityException) {
+                Log.e(TAG, "observeLocation: 定位权限被拒绝", e)
+                return
+            } catch (e: IllegalArgumentException) {
+                // 设备没有该 provider，换下一个
+                Log.w(TAG, "observeLocation: provider 不存在，尝试下一个: $provider", e)
+            }
+        }
+    }
+
+    private fun stopObserveLocation() {
+        locationManager?.let {
+            try {
+                it.removeUpdates(locationListener)
             } catch (_: Exception) {
             }
         }
-        locationListener = null
-
-        if (bluetoothReceiverRegistered) {
-            bluetoothMediaReceiver?.let {
-                try {
-                    context.unregisterReceiver(it)
-                } catch (_: Exception) {
-                }
-            }
-            bluetoothReceiverRegistered = false
-        }
-        bluetoothMediaReceiver = null
+        locationManager = null
     }
 
+    // ---------------------------------------------------------------------
+    // 媒体：MediaSessionManager（主）+ A2DP Sink 广播（兜底）
+    // ---------------------------------------------------------------------
+
+    private var mediaSessionManager: MediaSessionManager? = null
+    private var mediaController: MediaController? = null
+    private var mediaCallbackRegistered = false
+    private var mediaAccessWarned = false
+
+    /** 当前活跃媒体会话变化（切歌、换 App、暂停/播放都会回调） */
+    private val sessionsChangedListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            syncMediaController(controllers ?: emptyList())
+        }
+
+    /** 选中会话的元数据 / 状态变化 */
+    private val mediaCallback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            publishMediaInfo(mediaController)
+        }
+
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            publishMediaInfo(mediaController)
+        }
+
+        override fun onSessionDestroyed() {
+            unbindMediaController()
+            carSystemMutableFlow.update { old ->
+                old.copy(bluetoothMediaInfo = BluetoothMediaInfo.Empty)
+            }
+        }
+    }
+
+    /** A2DP Sink 广播兜底：只维护播放状态，元数据由 MediaSession 提供 */
+    private val a2dpReceiver: BroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            intent ?: return
+            // 已有 MediaSession 时以会话为准，忽略 A2DP 状态，避免两路数据互相覆盖
+            if (mediaController != null) return
+
+            when (intent.action) {
+                ACTION_A2DP_PLAYING -> {
+                    val state = intent.getIntExtra("android.bluetooth.profile.extra.STATE", -1)
+                    val playState = when (state) {
+                        A2DP_STATE_PLAYING -> BluetoothPlayState.PLAYING
+                        A2DP_STATE_NOT_PLAYING -> BluetoothPlayState.PAUSED
+                        else -> return
+                    }
+                    updatePlayStateOnly(playState)
+                }
+
+                ACTION_A2DP_CONNECTION -> {
+                    val state = intent.getIntExtra("android.bluetooth.profile.extra.STATE", -1)
+                    if (state == A2DP_STATE_DISCONNECTED) {
+                        updatePlayStateOnly(BluetoothPlayState.STOPPED)
+                    }
+                }
+            }
+        }
+    }
+    private var a2dpReceiverRegistered = false
+
     /**
-     * 注册 DisplayListener（含屏幕旋转），并立即读取一次主中控屏状态。
-     * 注意：DisplayManager 的回调需要 Handler 指定线程，挂主线程即可。
+     * 注册媒体监听：
+     * 1. MediaSessionManager（需要通知使用权，能拿到歌名/歌手/专辑）；
+     * 2. A2DP Sink 广播（无需额外权限，只能拿到播放/连接状态）。
      */
-    private fun observeDisplay() {
-        //获取系统中的屏幕服务，
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+    private fun observeMedia() {
+        observeMediaSessions()
+        registerA2dpReceiver()
+    }
 
-        if (displayManager !== dm) {
-            displayManager?.let {
-                try {
-                    it.unregisterDisplayListener(displayListener)
-                } catch (_: Exception) {
-                }
+    private fun stopObserveMedia() {
+        unbindMediaController()
+        mediaSessionManager?.let {
+            try {
+                it.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+            } catch (_: Exception) {
             }
-            displayManager = dm
-            dm.registerDisplayListener(displayListener, mainHandler)
         }
-
-        refreshDisplays()
+        mediaSessionManager = null
+        unregisterA2dpReceiver()
     }
 
     /**
-     * 主动刷新主中控屏 + 仪表屏；屏幕旋转、分屏/窗口尺寸变化、安全区变化都会走这里。
-     * public 便于外部（如 Activity 的 onConfigurationChanged）按需强制刷新。
+     * 重新读取一次媒体会话。
+     * 适用场景：用户刚授予“通知使用权”后回到页面调用，或 onResume 时兜底刷新。
+     */
+    fun refreshMediaSessions() {
+        if (mediaSessionManager == null) {
+            observeMediaSessions()
+        }
+        val manager = mediaSessionManager ?: return
+        if (!hasMediaSessionAccess()) return
+        try {
+            syncMediaController(manager.getActiveSessions(null))
+        } catch (e: SecurityException) {
+            logMediaAccessMissing(e)
+        }
+    }
+
+    private fun observeMediaSessions() {
+        if (mediaSessionManager != null) return
+        mediaSessionManager = app.getSystemService(MediaSessionManager::class.java)
+        val manager = mediaSessionManager
+        if (manager == null) {
+            Log.w(TAG, "observeMediaSessions: 当前设备不支持 MediaSessionManager")
+            return
+        }
+        if (!hasMediaSessionAccess()) {
+            logMediaAccessMissing(null)
+            return
+        }
+        try {
+            manager.addOnActiveSessionsChangedListener(sessionsChangedListener, null, mainHandler)
+            syncMediaController(manager.getActiveSessions(null))
+        } catch (e: SecurityException) {
+            logMediaAccessMissing(e)
+        } catch (e: Exception) {
+            Log.e(TAG, "observeMediaSessions: 注册媒体会话监听失败", e)
+        }
+    }
+
+    /**
+     * 从活跃会话里挑一个用于展示：
+     * 1. 正在播放的会话（多个时取列表首个）；
+     * 2. 若当前选中的会话仍在列表里（例如正在暂停），保持选中，避免多 App 切换时来回跳；
+     * 3. 没有播放中的，退而取暂停的会话；
+     * 4. 都没有则清空。
+     */
+    private fun syncMediaController(controllers: List<MediaController>) {
+        val candidates = controllers.filter { it.packageName != app.packageName }
+        val current = mediaController
+        val playing = candidates.firstOrNull { isPlaying(it) }
+        val keepCurrent = current?.takeIf { old -> candidates.any { it.sessionToken == old.sessionToken } }
+        val paused = candidates.firstOrNull { playStateOf(it) == BluetoothPlayState.PAUSED }
+        val chosen = playing ?: keepCurrent ?: paused
+
+        if (chosen?.sessionToken == current?.sessionToken) {
+            // 同一个会话：只刷新元数据/状态，不重复注册回调
+            publishMediaInfo(chosen)
+            return
+        }
+        bindMediaController(chosen)
+    }
+
+    private fun bindMediaController(controller: MediaController?) {
+        unbindMediaController()
+        mediaController = controller
+        if (controller == null) {
+            carSystemMutableFlow.update { old ->
+                old.copy(bluetoothMediaInfo = BluetoothMediaInfo.Empty)
+            }
+            return
+        }
+        try {
+            controller.registerCallback(mediaCallback, mainHandler)
+            mediaCallbackRegistered = true
+        } catch (e: Exception) {
+            Log.e(TAG, "bindMediaController: 注册 MediaController 回调失败", e)
+        }
+        publishMediaInfo(controller)
+    }
+
+    private fun unbindMediaController() {
+        val controller = mediaController ?: return
+        if (mediaCallbackRegistered) {
+            try {
+                controller.unregisterCallback(mediaCallback)
+            } catch (_: Exception) {
+            }
+            mediaCallbackRegistered = false
+        }
+        mediaController = null
+    }
+
+    /**
+     * 把选中会话的元数据写入 `CarSystemInfo.bluetoothMediaInfo`。
+     * 注意：iPhone 走普通蓝牙（A2DP/AVRCP）时，部分车机只暴露标题/歌手，不暴露封面与进度。
+     */
+    private fun publishMediaInfo(controller: MediaController?) {
+        if (controller == null) {
+            carSystemMutableFlow.update { old ->
+                old.copy(bluetoothMediaInfo = BluetoothMediaInfo.Empty)
+            }
+            return
+        }
+        val metadata = runCatching { controller.metadata }.getOrNull()
+        val playState = playStateOf(controller)
+
+        // 没元数据且已停止：清空，避免显示上一次的歌名
+        if (metadata == null && playState == BluetoothPlayState.STOPPED) {
+            carSystemMutableFlow.update { old ->
+                old.copy(bluetoothMediaInfo = BluetoothMediaInfo.Empty)
+            }
+            return
+        }
+
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: ""
+        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: ""
+        val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+
+        carSystemMutableFlow.update { old ->
+            old.copy(
+                bluetoothMediaInfo = BluetoothMediaInfo(
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    playState = playState
+                )
+            )
+        }
+    }
+
+    /** A2DP 兜底：只更新播放状态，保留已有标题（若有） */
+    private fun updatePlayStateOnly(playState: BluetoothPlayState) {
+        carSystemMutableFlow.update { old ->
+            old.copy(bluetoothMediaInfo = old.bluetoothMediaInfo.copy(playState = playState))
+        }
+    }
+
+    private fun registerA2dpReceiver() {
+        if (a2dpReceiverRegistered) return
+        val filter = IntentFilter(ACTION_A2DP_CONNECTION).apply {
+            addAction(ACTION_A2DP_PLAYING)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                app.registerReceiver(a2dpReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                app.registerReceiver(a2dpReceiver, filter)
+            }
+            a2dpReceiverRegistered = true
+        } catch (e: Exception) {
+            Log.e(TAG, "registerA2dpReceiver: 注册 A2DP 广播失败", e)
+        }
+    }
+
+    private fun unregisterA2dpReceiver() {
+        if (!a2dpReceiverRegistered) return
+        try {
+            app.unregisterReceiver(a2dpReceiver)
+        } catch (_: Exception) {
+        }
+        a2dpReceiverRegistered = false
+    }
+
+    private fun isPlaying(controller: MediaController): Boolean {
+        return playStateOf(controller) == BluetoothPlayState.PLAYING
+    }
+
+    private fun playStateOf(controller: MediaController): BluetoothPlayState {
+        val state = runCatching { controller.playbackState?.state }.getOrNull()
+        return when (state) {
+            PlaybackState.STATE_PLAYING,
+            PlaybackState.STATE_BUFFERING,
+            PlaybackState.STATE_CONNECTING -> BluetoothPlayState.PLAYING
+
+            PlaybackState.STATE_PAUSED,
+            PlaybackState.STATE_STOPPED,
+            PlaybackState.STATE_NONE -> BluetoothPlayState.PAUSED
+
+            else -> BluetoothPlayState.STOPPED
+        }
+    }
+
+    /**
+     * 是否具备读取活跃媒体会话的权限：
+     * - 已授予“通知使用权”（本 App 的 MediaNotificationListenerService 在列表中）；或
+     * - 系统签名的 `MEDIA_CONTENT_CONTROL`（普通 App 拿不到）。
+     */
+    fun hasMediaSessionAccess(): Boolean {
+        val notificationAccess = runCatching {
+            val enabled = Settings.Secure.getString(
+                app.contentResolver,
+                "enabled_notification_listeners"
+            ) ?: return@runCatching false
+            val component = ComponentName(app, MediaNotificationListenerService::class.java)
+            enabled.contains(component.flattenToString(), ignoreCase = true)
+        }.getOrDefault(false)
+        if (notificationAccess) return true
+
+        val mediaContentControl = ContextCompat.checkSelfPermission(
+            app,
+            "android.permission.MEDIA_CONTENT_CONTROL"
+        ) == PackageManager.PERMISSION_GRANTED
+        return mediaContentControl
+    }
+
+    /** 打开系统的“通知使用权”设置页，让用户给本 App 授权 */
+    fun openMediaSessionAccessSettings() {
+        try {
+            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            app.startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "openMediaSessionAccessSettings: 无法打开通知使用权设置", e)
+        }
+    }
+
+    private fun logMediaAccessMissing(error: Exception?) {
+        if (mediaAccessWarned) return
+        mediaAccessWarned = true
+        if (error == null) {
+            Log.w(
+                TAG,
+                "媒体元数据不可用：未授予通知使用权（Settings > 通知使用权 > CarPlay-Geely），" +
+                    "已降级为 A2DP 播放状态"
+            )
+        } else {
+            Log.w(TAG, "媒体元数据不可用：getActiveSessions 被拒绝，已降级为 A2DP 播放状态", error)
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 生命周期
+    // ---------------------------------------------------------------------
+
+    /** 开始监听（屏幕 + 定位 + 媒体） */
+    fun startObserve() {
+        observeDisplay()
+        observeLocation()
+        observeMedia()
+    }
+
+    /** 停止监听并释放资源 */
+    fun stopObserve() {
+        stopObserveDisplay()
+        stopObserveLocation()
+        stopObserveMedia()
+    }
+
+    // ---------------------------------------------------------------------
+    // 显示信息
+    // ---------------------------------------------------------------------
+
+    /**
+     * 主动刷新主中控屏 + 仪表屏。
+     * 屏幕旋转、分屏、窗口尺寸变化、安全区变化都会触发；public 便于 Activity 的 onConfigurationChanged 强制刷新。
      */
     fun refreshDisplays() {
         refreshMainDisplay()
         refreshInstrumentDisplay()
     }
 
-    /**
-     * 主动刷新主中控屏信息；屏幕旋转、分屏/窗口尺寸变化、安全区变化都会走这里。
-     * public 便于外部（如 Activity 的 onConfigurationChanged）按需强制刷新。
-     */
+    /** 主动刷新主中控屏信息 */
     fun refreshMainDisplay() {
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
-        val defaultDisplay = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return
-
+        val defaultDisplay = displayManager?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
         val state = readDisplayState(defaultDisplay, DisplayId.MAIN_HU)
-
         carSystemMutableFlow.update { old ->
             old.copy(mainHubDisplayState = state)
         }
@@ -155,11 +542,11 @@ class AndroidSystemSource(
     /**
      * 读取仪表屏信息。
      * 车机通常有两块屏：DEFAULT_DISPLAY 是主中控屏，另一块 private display 是仪表屏。
-     * 找不到仪表屏（手机/模拟器）时写回空状态，避免上层读到旧值。
+     * 找不到仪表屏（手机 / 模拟器）时写回空状态，避免上层读到旧值。
      */
     private fun refreshInstrumentDisplay() {
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
-        val instrumentDisplay = findInstrumentDisplay(dm.displays)
+        val manager = displayManager ?: return
+        val instrumentDisplay = findInstrumentDisplay(manager.displays)
         val state = instrumentDisplay?.let {
             readDisplayState(it, DisplayId.INSTRUMENT)
         } ?: DeviceDisplayState(displayId = DisplayId.INSTRUMENT)
@@ -171,9 +558,9 @@ class AndroidSystemSource(
 
     /**
      * 在非默认屏里找仪表屏，按优先级：
-     * 1) Display.name 命中仪表屏关键字（各车厂命名不同，如 "cluster"/"instrument"/"dashboard"）
-     * 2) FLAG_PRIVATE 的非默认屏（Android Automotive 常把乘客/仪表屏标记为 private）
-     * 3) 任意一块有效且亮着的非默认屏
+     * 1) Display.name 命中仪表屏关键字（各车厂命名不同）；
+     * 2) FLAG_PRIVATE 的非默认屏（Android Automotive 常把乘客/仪表屏标记为 private）；
+     * 3) 任意一块有效且亮着的非默认屏。
      */
     private fun findInstrumentDisplay(displays: Array<Display>): Display? {
         val candidates = displays.filter { it.displayId != Display.DEFAULT_DISPLAY }
@@ -192,10 +579,10 @@ class AndroidSystemSource(
         }
     }
 
-    /** 单块屏的物理尺寸/DPI/旋转/安全区快照 */
+    /** 单块屏的物理尺寸 / DPI / 旋转 / 安全区快照 */
     @Suppress("DEPRECATION")
     private fun readDisplayState(display: Display, displayId: DisplayId): DeviceDisplayState {
-        val displayContext = context.createDisplayContext(display)
+        val displayContext = app.createDisplayContext(display)
         val metrics = DisplayMetrics().also { display.getRealMetrics(it) }
         val bounds = currentWindowBounds(displayContext)
 
@@ -210,11 +597,11 @@ class AndroidSystemSource(
         )
     }
 
-
-    /** API30+ 使用 WindowMetrics（displayContext 对应哪块屏就取哪块屏）；低版本返回 null 走 getRealMetrics 兜底 */
+    /** API30+ 使用 WindowMetrics（displayContext 对应哪块屏就取哪块屏）；低版本返回 null 用 getRealMetrics 兜底 */
     private fun currentWindowBounds(displayContext: Context): Rect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val wm = displayContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return null
+        val wm = displayContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            ?: return null
         return wm.currentWindowMetrics.bounds
     }
 
@@ -233,7 +620,7 @@ class AndroidSystemSource(
         )
     }
 
-    /** 屏幕旋转方向映射；180° 竖屏模型里没有“反向竖屏”，统一归为 PORTRAIT */
+    /** 屏幕旋转方向映射；180° 归为 PORTRAIT（模型里没有“反向竖屏”） */
     private fun Int.toDisplayOrientation(): DisplayOrientation = when (this) {
         Surface.ROTATION_0 -> DisplayOrientation.PORTRAIT
         Surface.ROTATION_90 -> DisplayOrientation.LANDSCAPE
@@ -242,88 +629,31 @@ class AndroidSystemSource(
         else -> DisplayOrientation.UNKNOWN
     }
 
-    /** 监听定位，更新经纬度时间戳；城市地址需要上层逆地理编码 */
-    private fun observeLocation() {
-        if (locationListener != null) return
-        if (!hasLocationPermission()) return
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-
-        val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                scope.launch(Dispatchers.IO) {
-                    carSystemMutableFlow.update { old ->
-                        val lw = old.locationWeatherInfo.copy(
-                            timestampMs = System.currentTimeMillis(),
-                            latitude = location.latitude,
-                            longitude = location.longitude
-                        )
-                        old.copy(locationWeatherInfo = lw)
-                    }
-                }
-            }
-
-            override fun onProviderEnabled(provider: String) = Unit
-            override fun onProviderDisabled(provider: String) = Unit
-        }
-        locationListener = listener
-
-        // 无权限或设备无 GPS 时忽略；GPS 不可用则尝试网络定位
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        for (provider in providers) {
-            try {
-                if (!lm.isProviderEnabled(provider)) continue
-                lm.requestLocationUpdates(provider, LOCATION_INTERVAL_MS, LOCATION_MIN_DISTANCE_M, listener)
-                break
-            } catch (_: SecurityException) {
-                return
-            } catch (_: IllegalArgumentException) {
-                // 设备没有该 provider，换下一个
-            }
-        }
-    }
-
     /** 定位权限是否已授予；未授予时不注册监听，避免 SecurityException 与 lint MissingPermission */
     private fun hasLocationPermission(): Boolean {
         val fine = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.ACCESS_FINE_LOCATION
+            app, Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
         val coarse = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.ACCESS_COARSE_LOCATION
+            app, Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
         return fine || coarse
     }
 
-    /**
-     * 监听普通蓝牙A2DP AVRCP媒体广播
-     * 注意：仅未建立CarPlay会话；CarPlay媒体由CarPlayProtocolSource处理
-     */
-    private fun observeBluetoothA2dpMedia() {
-        if (bluetoothMediaReceiver != null) return
-        // 示例：实际项目替换为真实蓝牙AVRCP广播解析逻辑
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                intent ?: return
-                // 这里解析系统蓝牙广播，组装 BluetoothMediaInfo
-                val newMedia = BluetoothMediaInfo(
-                    title = intent.getStringExtra("title") ?: "",
-                    artist = intent.getStringExtra("artist") ?: "",
-                    album = intent.getStringExtra("album") ?: "",
-                    playState = BluetoothPlayState.PLAYING
-                )
-                carSystemMutableFlow.update { old ->
-                    old.copy(bluetoothMediaInfo = newMedia)
-                }
-            }
-        }
-        bluetoothMediaReceiver = receiver
-
-        // TODO 接入真实 AVRCP Action 后改为 context.registerReceiver(receiver, filter)
-        // 例：registerReceiverCompat(receiver, buildAvrcpIntentFilter())
-    }
-
     companion object {
+        private const val TAG = "AndroidSystemSource"
+
         private const val LOCATION_INTERVAL_MS = 3_000L
         private const val LOCATION_MIN_DISTANCE_M = 10f
+
+        /** A2DP Sink 广播（车机作为接收端）：只能拿到连接/播放状态，不含元数据 */
+        private const val ACTION_A2DP_CONNECTION =
+            "android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED"
+        private const val ACTION_A2DP_PLAYING =
+            "android.bluetooth.a2dp-sink.profile.action.PLAYING_STATE_CHANGED"
+        private const val A2DP_STATE_DISCONNECTED = 0
+        private const val A2DP_STATE_PLAYING = 10
+        private const val A2DP_STATE_NOT_PLAYING = 11
 
         /** 仪表屏常见命名关键字，按需补充车厂私有命名 */
         private val INSTRUMENT_NAME_HINTS = listOf(
