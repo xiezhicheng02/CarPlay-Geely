@@ -344,7 +344,31 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 ---
 
-## 待确认
+## 待确认 / 实车验证清单
 
-- `AndroidSystemSource` / `CarPlayProtocolSource` / `VehicleBridgeSource` 目前位于 `core/data/system/`。若按"系统能力"语义继续收敛，可整体上移到 `core/system/`；本次 README 以现有路径为准。
-- `HomeActivity` 目前是媒体信息联调页（歌名/歌手/播放状态 + 通知使用权入口），`feature/home` 落地时替换。
+> 目标场景：**没连手机时，也能在车机上显示当前音乐信息**（歌名/歌手/播放状态）。
+> 下面按依赖顺序列出待实车确认项，验证结果直接勾选并在括号里补车机型号/系统版本。
+
+### 媒体信息（未连手机时显示车机音乐）
+
+- [ ] **1. 车机播放器是否暴露 MediaSession**（决定能否显示歌名）
+  1. 车机连蓝牙音乐或打开本地播放器，开始播放；
+  2. 执行：`adb shell dumpsys media_session | findstr /i "package= state="`
+  3. 预期：能看到音乐 App 的 `package=com.xxx` 和 `state=PLAYING`。有 → 本项目的 MediaSession 方案可用；输出为空/没有 `PLAYING` → 该播放器未注册 MediaSession，只能显示播放状态，歌名需车机厂商广播或私有接口（后续 `VehicleBridgeSource`）。
+- [ ] **2. 车机是否允许第三方 App 获取“通知使用权”**
+  - 设置里是否有「通知与状态栏 → 通知使用权」入口；
+  - 勾选后执行：`adb shell settings get secure enabled_notification_listeners`，确认包含 `com.xiezhicheng.carplay/...MediaNotificationListenerService`。
+  - 部分车机阉割该设置页；若无法授权，需要系统签名 `MEDIA_CONTENT_CONTROL` 或厂商方案。
+- [ ] **3. 未授权时 A2DP 兜底是否正常**
+  - 播放/暂停蓝牙音乐，界面播放状态应跟随变化（没有歌名，只有“播放中/已暂停/未播放”）。
+- [ ] **4. 导航语音防抖**
+  - 播放中触发导航播报，歌名应保持原曲目，不闪 “--”。
+- [ ] **5. CarPlay 场景覆盖**
+  - 连上 CarPlay 后，iAP2 元数据应覆盖 `bluetoothMediaInfo`（待 `CarPlayProtocolSource` 接入后验证）。
+
+> 实车 ADB 前置：车机开启开发者选项/USB 调试（或无线调试），`adb devices` 能看到设备；若车机无法开 ADB，可在 App 内加一个临时诊断页展示 `dumpsys` 同等信息。
+
+### 架构/其它
+
+- [ ] `AndroidSystemSource` / `CarPlayProtocolSource` / `VehicleBridgeSource` 是否收拢到 `core/system/`（当前以 `core/data/system/` 为准）。
+- [ ] `HomeActivity` 媒体信息联调页在 `feature/home` 落地时替换。
