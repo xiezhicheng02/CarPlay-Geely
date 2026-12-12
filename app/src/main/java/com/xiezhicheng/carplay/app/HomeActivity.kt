@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
 import com.xiezhicheng.carplay.core.data.system.AndroidSystemSource
 import com.xiezhicheng.carplay.core.model.BluetoothMediaInfo
 import com.xiezhicheng.carplay.core.model.BluetoothPlayState
@@ -45,7 +44,7 @@ class HomeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        systemSource = AndroidSystemSource(applicationContext, systemFlow, lifecycleScope)
+        systemSource = AndroidSystemSource(applicationContext, systemFlow)
         hasMediaAccess = systemSource.hasMediaSessionAccess()
 
         setContent {

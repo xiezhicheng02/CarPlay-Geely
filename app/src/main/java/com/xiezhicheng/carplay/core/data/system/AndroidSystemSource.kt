@@ -34,11 +34,8 @@ import com.xiezhicheng.carplay.core.model.DeviceDisplayState
 import com.xiezhicheng.carplay.core.model.DisplayId
 import com.xiezhicheng.carplay.core.model.DisplayOrientation
 import com.xiezhicheng.carplay.core.model.SafeInset
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-
-private val mainHandler = Handler(Looper.getMainLooper())
 
 /**
  * 读取 Android 标准系统 API 数据源
@@ -57,10 +54,12 @@ private val mainHandler = Handler(Looper.getMainLooper())
  */
 class AndroidSystemSource(
     private val context: Context,
-    private val carSystemMutableFlow: MutableStateFlow<CarSystemInfo>,
-    @Suppress("unused") private val scope: CoroutineScope
+    private val carSystemMutableFlow: MutableStateFlow<CarSystemInfo>
 ) {
     private val app = context.applicationContext
+
+    /** DisplayManager / MediaSessionManager 的回调统一挂主线程 */
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     // ---------------------------------------------------------------------
     // 屏幕
@@ -371,25 +370,35 @@ class AndroidSystemSource(
         val metadata = runCatching { controller.metadata }.getOrNull()
         val playState = playStateOf(controller)
 
-        // 没元数据且已停止：清空，避免显示上一次的歌名
-        if (metadata == null && playState == BluetoothPlayState.STOPPED) {
+        // 会话存在但没有元数据（导航语音 / 提示音 / 来电铃声）：保留上一首的标题，只更新播放状态，
+        // 避免界面闪一下 “--”。真正的停止由 onSessionDestroyed + A2DP 断开负责清空。
+        if (metadata == null) {
             carSystemMutableFlow.update { old ->
-                old.copy(bluetoothMediaInfo = BluetoothMediaInfo.Empty)
+                old.copy(
+                    bluetoothMediaInfo = mergeMediaMetadata(
+                        previous = old.bluetoothMediaInfo,
+                        title = "",
+                        artist = "",
+                        album = "",
+                        playState = playState
+                    )
+                )
             }
             return
         }
 
-        val title = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-            ?: metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        val title = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: ""
-        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+        val artist = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: ""
-        val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+        val album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
 
         carSystemMutableFlow.update { old ->
             old.copy(
-                bluetoothMediaInfo = BluetoothMediaInfo(
+                bluetoothMediaInfo = mergeMediaMetadata(
+                    previous = old.bluetoothMediaInfo,
                     title = title,
                     artist = artist,
                     album = album,
@@ -665,4 +674,34 @@ class AndroidSystemSource(
             "仪表",
         )
     }
+}
+
+/**
+ * 合并新旧媒体元数据，做“空标题防抖”。
+ *
+ * 导航语音、提示音、来电铃声等会临时创建一个“有播放状态、没有标题/歌手”的媒体会话；
+ * 如果直接用空标题覆盖，界面会闪一下“--”。这里在**标题与歌手都为空**时保留旧值，
+ * 仅更新播放状态；部分字段为空时也保留该字段的旧值。
+ */
+internal fun mergeMediaMetadata(
+    previous: BluetoothMediaInfo,
+    title: String,
+    artist: String,
+    album: String,
+    playState: BluetoothPlayState
+): BluetoothMediaInfo {
+    val hasTitle = title.isNotBlank()
+    val hasArtist = artist.isNotBlank()
+
+    // 导航语音这类“无标题会话”：不动标题/歌手/专辑，只同步播放状态
+    if (!hasTitle && !hasArtist) {
+        return previous.copy(playState = playState)
+    }
+
+    return previous.copy(
+        title = if (hasTitle) title else previous.title,
+        artist = if (hasArtist) artist else previous.artist,
+        album = album.ifBlank { previous.album },
+        playState = playState
+    )
 }

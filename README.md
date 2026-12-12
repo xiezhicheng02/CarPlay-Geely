@@ -193,6 +193,7 @@ CarPlayGeely/
 要点：
 
 - 媒体会话选择顺序：**正在播放的会话 → 当前会话（仍在列表里，避免多 App 切换时跳）→ 暂停的会话 → 清空**，并过滤本 App 包名；播放状态映射为 `BluetoothPlayState`（`PLAYING/BUFFERING/CONNECTING → PLAYING`，`PAUSED/STOPPED/NONE → PAUSED`，其余 `STOPPED`）。
+- **空元数据防抖**：导航语音、提示音、来电铃声会临时创建“有播放状态、没有标题/歌手”的会话；当新 metadata 的标题与歌手都为空（或 metadata 为 null）时，保留上一首的标题/歌手/专辑，只更新播放状态，避免界面闪 “--”。部分字段为空时也保留该字段旧值；真正的停止由 `onSessionDestroyed` + A2DP 断开负责清空。
 - 读歌名需要**通知使用权**：`Settings.Secure("enabled_notification_listeners")` 含本 App 服务，或系统签名 `MEDIA_CONTENT_CONTROL`；未授权时会降级为 A2DP 播放状态，并只打一次日志，不 crash。授权入口：`AndroidSystemSource.openMediaSessionAccessSettings()`（跳系统“通知使用权”页）。
 - 建立 CarPlay 会话后，`CarPlayProtocolSource`（iAP2 元数据）会覆盖 `CarSystemInfo.bluetoothMediaInfo`；普通蓝牙音乐（A2DP）才走 MediaSession/A2DP 兜底。
 - A2DP Sink 广播仅作为兜底：`android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED` 与 `...PLAYING_STATE_CHANGED`（`STATE_PLAYING=10`、`STATE_NOT_PLAYING=11`）；已有 MediaSession 时忽略这两路广播，避免状态互相覆盖。
