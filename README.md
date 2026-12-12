@@ -1,0 +1,324 @@
+# CarPlay-Geely
+
+吉利 KX11 竖屏车机的 CarPlay **界面重构项目**。目标是把 DiPlay / xcertplay 里"界面 + 分层"这一部分单独做成一个干净的 App，协议栈与车辆私有能力后续再通过 AAR 接入，因此**当前不包含任何 CarPlay 协议实现**。
+
+> 本文档是全项目**唯一**的架构文档：目录结构、包职责、依赖方向、数据模型与约定都写在这里。新增包或模块时只改这一份，不要在子目录再放 README。
+
+---
+
+## 当前状态
+
+| 项 | 状态 |
+|---|---|
+| 工程状态 | 可编译：`:app:assembleDebug`、`:app:lintDebug` 通过 |
+| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源骨架（Android 系统源已实现，协议/车辆桥为占位）、`core/view/design` 主题骨架 |
+| 未开始 | `feature/*` 各屏、`navigation`、设计系统组件与品牌色、协议栈接入 |
+
+首页目前仍是模板占位（`HomeActivity` 里的 Greeting），下一步按本文第 9 节推进。
+
+---
+
+## 技术栈
+
+| 项 | 取值 |
+|---|---|
+| 语言 | Kotlin 2.2.10 |
+| UI | Jetpack Compose（BOM `2026.02.01`）+ Material3 |
+| 构建 | AGP 9.5.3 / Gradle 9.6.0（wrapper 使用腾讯云镜像） |
+| Java 版本 | 21（`sourceCompatibility` / `targetCompatibility`） |
+| 仓库 | 阿里云镜像优先 + 官方兜底（见 `settings.gradle.kts`） |
+| compileSdk / targetSdk | 37 / 37 |
+| minSdk | 28 |
+| 模块 | 单模块 `:app` |
+| 异步/状态 | Kotlin Coroutines + `StateFlow` / `Flow` |
+| 持久化 | DataStore Preferences 1.3.0 |
+
+`minSdk = 28` 是刻意对齐 xcertplay 的 `:engine`（同样是 `minSdk 28 / compileSdk 37`），将来以 AAR 形式接入时不需要改构建参数。
+
+---
+
+## 目录结构
+
+```
+CarPlayGeely/
+├── app/
+│   ├── build.gradle.kts
+│   └── src/main/
+│       ├── AndroidManifest.xml
+│       ├── java/com/xiezhicheng/carplay/
+│       │   ├── app/                        装配层
+│       │   │   ├── CarPlayGeelyApp.kt      Application：只负责调用 RepositoryProvider.init
+│       │   │   ├── HomeActivity.kt         唯一 Activity（launcher），承载 Compose 根
+│       │   │   └── RepositoryProvider.kt   全项目唯一装配点，持有 SettingsRepository
+│       │   │
+│       │   ├── core/
+│       │   │   ├── model/                  纯 Kotlin 数据模型（零 Android 依赖）
+│       │   │   │   ├── CarPlayInfo.kt      CarPlay 会话运行时快照（手机/音频/连接状态）
+│       │   │   │   ├── CarSystemInfo.kt    车机实时状态根对象（蓝牙媒体/车辆/屏幕/定位/CarPlay）
+│       │   │   │   └── SettingInfo.kt      持久化用户配置（主题/WiFi/蓝牙/渲染区域）
+│       │   │   ├── data/
+│       │   │   │   ├── store/
+│       │   │   │   │   └── SettingsRepository.kt  DataStore 持久化实现（唯一落盘点）
+│       │   │   │   └── system/
+│       │   │   │       ├── AndroidSystemSource.kt Android 标准 API 数据源（主屏+仪表屏尺寸/旋转/安全区、定位、蓝牙媒体占位）
+│       │   │   │       ├── CarPlayProtocolSource.kt CarPlay iAP2 协议数据源（占位，供协议栈回调）
+│       │   │   │       └── VehicleBridgeSource.kt  车辆私有桥接数据源（占位，CAN/AIDL）
+│       │   │   └── view/design/            设计系统骨架
+│       │   │       ├── Color.kt            色板（当前仍是 Material 模板色，待换品牌色）
+│       │   │       ├── Type.kt             字体（当前仍是 Material 默认 bodyLarge）
+│       │   │       └── Theme.kt            CarPlayGeelyTheme（当前 dynamicColor = true，待关）
+│       │   │
+│       │   └── ...                         feature/*、navigation/* 尚未创建
+│       │
+│       └── res/                            图标、主题、备份规则等资源
+├── gradle/libs.versions.toml               Version Catalog
+├── build.gradle.kts                        根构建脚本（插件声明）
+└── settings.gradle.kts                     仓库配置 + include(":app")
+```
+
+> 没有多模块：`app/` 是唯一 Gradle 模块，包边界靠约定 + 文末机检命令保证。
+
+---
+
+## 分层与依赖
+
+依赖只允许沿箭头向下，反向依赖一律视为架构错误：
+
+```
+        ┌──────────────────────────────┐
+        │ app（装配）                   │
+        │  Application / Activity /     │
+        │  RepositoryProvider           │
+        └──────────────┬───────────────┘
+                       │ 只能向下
+        ┌──────────────▼───────────────┐
+        │ core/view/design（视觉）      │
+        │ core/data/store（持久化）     │
+        │ core/data/system（系统数据源）│
+        └──────────────┬───────────────┘
+                       │
+        ┌──────────────▼───────────────┐
+        │ core/model（纯数据形状）      │
+        └──────────────────────────────┘
+```
+
+三条铁律：
+
+1. `core/model` **不 import 任何 Android 类**（`android.*`、`androidx.*`、`R`）。
+2. `core/data/store` **只依赖 `core/model` + DataStore**，不碰 `R`、`core/view`、`core/data/system`、`feature`。
+3. `core/view/design` **不依赖 `core/data/*`、不依赖业务**；`core/data/system` **不依赖 UI/持久化**。
+
+`app` 只做三件事：启动装配、承载 Compose、持有单例。业务逻辑、系统调用、数据读写都不能写在 `app` 里。
+
+---
+
+## 包职责总表
+
+| 包 | 一句话职责 | 允许依赖 | 严禁 |
+|---|---|---|---|
+| `app` | 装配：初始化、Activity、单例持有 | 全部 | 写业务/数据/系统代码 |
+| `core/model` | 业务数据的形状（快照/配置/枚举） | 无 | Android 类、`R`、Compose |
+| `core/data/store` | 需要跨重启记住的用户偏好 | `core/model`、DataStore | `R`、UI、`core/data/system` |
+| `core/data/system` | 系统/协议/车辆数据的采集与回流 | Android SDK、`core/model` | `core/data/store`、UI |
+| `core/view/design` | 颜色/字体/主题 | Compose、Material3 | 数据层、业务概念 |
+| `feature/<x>`（待建） | 一屏的完整实现（Screen + ViewModel + UiState） | 上面全部 + 自己 | 被别的 feature 直接引用 |
+
+---
+
+## 各包详细职责
+
+### `app/` —— 装配层
+
+| 内容 | 说明 |
+|---|---|
+| `CarPlayGeelyApp` | `Application.onCreate` 里调用 `RepositoryProvider.init(this)`，只跑一次 |
+| `HomeActivity` | 唯一 launcher Activity，`enableEdgeToEdge()` + `setContent { CarPlayGeelyTheme { ... } }` |
+| `RepositoryProvider` | 全项目唯一的依赖装配点；`settings` 未初始化会直接抛错 |
+
+约定：将来新增 Activity 一律放 `app/`；`setContent` 里只做"主题 + 根导航"，不写界面细节。
+
+### `core/model/` —— 数据形状
+
+纯 Kotlin，**零 Android 依赖**，可脱离设备单测，将来也可被 `:engine` 复用。
+
+三类模型，边界很清楚：
+
+| 类型 | 生命周期 | 说明 |
+|---|---|---|
+| `CarSystemInfo` | **仅内存**，随系统实时变化 | 车机运行时状态根对象：蓝牙媒体、车辆状态、主中控屏/仪表屏、定位天气、CarPlay 会话 |
+| `CarPlayInfo`（含 `CarPlayPhoneInfo` / `CarPlayAudioInfo`） | **仅内存**，会话快照 | 连接状态、iPhone 信息、媒体元数据、播放状态、音量、音频路由 |
+| `SettingInfo` | **持久化**（DataStore） | 主题模式、WiFi（SSID/密码/网卡/模式）、上次配对蓝牙、主中控/仪表渲染区域 |
+
+关键约定：
+
+- 枚举只存**稳定 key**（`"hud"`、`WIFI_P2P` 一类），不存中文文案、不存资源 id；
+- 未知值用统一哨兵：整型 `-1`、可空类型 `null`、枚举 `UNKNOWN` / `Empty` 伴生对象；
+- `SettingInfo` 里的 `connectState` 只是**磁盘快照**，实时状态看 `CarSystemInfo`。
+
+### `core/data/store/` —— 持久化边界
+
+文件：`SettingsRepository.kt`
+
+- DataStore 文件名：`carplay_app_settings`；
+- 对外只暴露 `Flow<SettingInfo>` 与 `suspend` 写操作，不暴露 `Preferences`；
+- 保存策略：**整对象写入**（`saveSettingInfo(info)`），恢复默认 = 写入 `SettingInfo.Empty`；
+- key 全部扁平定义，见下表。
+
+| 分组 | key |
+|---|---|
+| 主题 | `theme_mode` |
+| WiFi | `wifi_ssid` / `wifi_password` / `wifi_interface` / `wifi_mode` |
+| 蓝牙 | `bt_mac` / `bt_device_name` / `bt_connect_state` |
+| 主中控渲染区 | `main_vp_left/top/width/height`、`main_vp_sync_night` |
+| 仪表渲染区（预留） | `inst_vp_left/top/width/height`、`inst_vp_sync_night` |
+
+约定：
+
+- 全项目**只有这里允许碰磁盘**；换存储方案/加"导出配置"只改这个类；
+- 不要持久化音量、亮度这类系统状态——系统本身就是唯一真相；
+- 不超过 ~5 组业务 key，不引入 Room、不引入 DI 框架。
+
+### `core/data/system/` —— 数据源
+
+三个数据源都写同一个 `MutableStateFlow<CarSystemInfo>`，由上层（将来的 ViewModel / 数据聚合层）持有并 `startObserve()` / `stopObserve()`。
+
+| 文件 | 数据来源 | 当前实现 |
+|---|---|---|
+| `AndroidSystemSource.kt` | Android 标准 API | **已实现**：主中控屏 + 仪表屏的尺寸/旋转/DPI/安全区（`DisplayManager.DisplayListener` + `WindowMetrics`，API28 兜底；仪表屏按名称关键字 / `FLAG_PRIVATE` / 首个有效非默认屏识别）；定位经纬度/时间戳（GPS→NETWORK 回退，权限守卫）；蓝牙 A2DP 媒体广播为**占位**（TODO 接真实 AVRCP Action） |
+| `CarPlayProtocolSource.kt` | CarPlay iAP2 协议栈 | 占位：提供 `onCarPlayConnected` / `onCarPlayAudioChanged` / `onCarPlayDisconnected` 三个回调供协议层调用 |
+| `VehicleBridgeSource.kt` | 车机私有 AIDL / CAN 桥 | 占位：`startObserve/stopObserve` 待绑定厂商服务；`onVehicleStateUpdate` / `onVehicleBridgeDisconnect` 供桥接回调 |
+
+要点：
+
+- `AndroidSystemSource` 屏幕监听同时维护两块屏：`Display.DEFAULT_DISPLAY` → `mainHubDisplayState`（`DisplayId.MAIN_HU`）；另一块屏优先按名称关键字（`cluster`/`instrument`/`dashboard`/`gauge`/`仪表` 等）、再按 `FLAG_PRIVATE`、最后按首个有效非默认屏识别为仪表屏 → `instrumentDisplayState`（`DisplayId.INSTRUMENT`）。`onDisplayAdded/Removed` 会全量刷新；找不到仪表屏（手机/模拟器）时写回空状态。
+- 旋转映射：`ROTATION_0/180 → PORTRAIT`、`ROTATION_90 → LANDSCAPE`、`ROTATION_270 → LANDSCAPE_REVERSE`（模型无"反向竖屏"，180° 归 PORTRAIT）。
+- 定位/蓝牙权限均需在 Manifest 与运行时同时处理：Manifest 已声明 `ACCESS_COARSE/FINE_LOCATION`；未授予时数据源直接跳过，不 crash、不刷 lint。
+- 数据源不持有 Activity，构造参数只有 `Context`（内部用 `applicationContext`）、`MutableStateFlow`、`CoroutineScope`。
+
+### `core/view/design/` —— 设计系统
+
+文件 `Color.kt` / `Type.kt` / `Theme.kt`，目前仍是 Android Studio 模板（Material 紫 + `dynamicColor = true`）。**这是待办**，目标规范：
+
+1. 强调色只有一个：`#5B9BFF`；其他颜色只做层级/描边；
+2. 夜间模式是同一色相降明度，不换色相；
+3. 白天用弥散阴影分层，夜间用 1px 描边 + 极淡冷光分层；
+4. **关闭 `dynamicColor`**（车机要固定品牌视觉，不能被壁纸染色）；
+5. 组件不读 `R`，文案由调用方传入。
+
+### `res/` 与 Manifest
+
+- 单 Activity（`.app.HomeActivity`，launcher，`exported=true`）；
+- `Application` 指向 `.app.CarPlayGeelyApp`；
+- 已声明的权限：`ACCESS_COARSE_LOCATION`、`ACCESS_FINE_LOCATION`；
+- 主题 `Theme.CarPlayGeely` 继承 `android:Theme.Material.Light.NoActionBar`，Compose 内主题由 `CarPlayGeelyTheme` 决定。
+
+---
+
+## 数据流
+
+```
+             Android 系统 API            CarPlay 协议栈             车辆私有桥
+                    │                         │                       │
+        AndroidSystemSource        CarPlayProtocolSource      VehicleBridgeSource
+                    └──────────────┬──────────┴───────────────────────┘
+                                   ▼
+                  MutableStateFlow<CarSystemInfo>（仅内存）
+                                   │
+                     ViewModel（待建）→ StateFlow<UiState>
+                                   ▼
+                        Compose Screen（collectAsStateWithLifecycle）
+
+  用户配置（主题/WiFi/上次手机/渲染区域）
+        SettingsRepository（DataStore）──Flow<SettingInfo>──► ViewModel ──► Screen
+```
+
+单向数据流：`数据源 → Repository/ViewModel → StateFlow → Screen`。Screen 不直接读系统、不写磁盘；Compose 里不持有可变状态。
+
+---
+
+## 构建与运行
+
+环境：JDK 21 + Android SDK 37 + Android Studio（或命令行）。
+
+```powershell
+# 编译
+.\gradlew.bat :app:assembleDebug
+
+# 静态检查
+.\gradlew.bat :app:lintDebug
+
+# 单元测试
+.\gradlew.bat :app:testDebugUnitTest
+
+# 安装到车机/模拟器（KX11 竖屏 1440x1920）
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity
+```
+
+Release 构建已开启 R8（`optimization { enable = true }`，`packageScope = androidx/kotlin/kotlinx`）。
+
+---
+
+## 机检命令
+
+架构边界不靠 review，靠命令（输出应为空）：
+
+```powershell
+# 1. core/model 必须零 Android 依赖
+Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\model\*.kt" `
+  -Pattern "^import android|^import androidx|R\.string"
+
+# 2. core/data/store 不许碰 R / view / system
+Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\store\*.kt" `
+  -Pattern "R\.string|core\.view|core\.data\.system"
+
+# 3. core/data/system 不许反向依赖 store / view
+Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\*.kt" `
+  -Pattern "core\.data\.store|core\.view|R\.string"
+```
+
+---
+
+## 跨包约定
+
+- **文案与图标**：`core/model` 只存 key；key → 文案（`stringResource`）/图标（`ImageVector`）的映射放在 `feature/<x>/XText.kt`。数据层不 import `R`。
+- **命名**：内存版实现叫 `Fake*`，不叫 `Mock*`（`Mock` 在测试语境里指交互桩）。
+- **状态**：`StateFlow` 单向；Composable 用 `collectAsStateWithLifecycle()`；ViewModel 不持有 Composable。
+- **不新增的包**：`core/common`、`core/util`、`core/extensions`（杂物间）；`domain/`（暂不需要独立业务规则层）；`di/`（不用 Hilt）；`data/local` + `data/remote`（只有一个数据源）。
+- **不在 View 层写业务判断**：例如"连上了该显示什么"属于 ViewModel/UiState，不属于 `core/data/system`。
+
+---
+
+## 路线图
+
+1. **`core/view/design`**：换品牌色板、字号层级、`Dimens.kt`（间距/圆角/触控区），关闭 `dynamicColor`。
+2. **`feature/home`**：四入口首页（无线连接 / USB / 断开 / 设置）+ 顶部状态栏（时间、连接状态）+ 车辆信息卡；先接 Fake 数据。
+3. **`feature/settings`**：显示（主题、亮度）、声音（系统音量、提示音）两组；音量直接读写系统，不做本地缓存。
+4. **`feature/wizard`**：无线连接三步向导（选择手机 → 网络方式 → 连接进度）。
+5. **`feature/usb`**：USB 接入页。
+6. **`navigation`**：第二屏稳定后引入路由/返回栈；两屏阶段可先 `if/else`。
+7. **数据源接真数据**：`AndroidSystemSource` 补蓝牙 AVRCP、屏幕亮度（主屏/仪表屏尺寸与旋转已覆盖）；`CarPlayProtocolSource` 由协议栈回调；`VehicleBridgeSource` 绑定厂商 AIDL。
+8. **性能与验收**：竖屏 1440x1920 与横屏布局、夜间/白天两套截图、冷启动时间。
+
+---
+
+## 与 xcertplay 的关系
+
+**阶段一（当前）：零依赖。** 本项目只有 UI 骨架与数据模型，不碰 xcertplay 源码。
+
+**阶段二（跑真投屏）：AAR 接入。** 在 xcertplay 侧发布到 `mavenLocal()`：
+
+```bash
+./gradlew :vehicle-api:publishToMavenLocal :engine:publishToMavenLocal
+```
+
+本项目加 `mavenLocal()` + `implementation("com.shilapi:xcertplay-engine:...")`，用 `core/data/system` 的 `CarPlayProtocolSource` 对接。
+
+不建议：拷 engine 源码（419 文件 + NDK）、`include(":engine")` 指向源码目录（Version Catalog 跨构建解析不到）、`includeBuild`（会配置 xcertplay 的 `:app`，可能因私有依赖失败）。注意 engine 的 manifest 会合并十几条权限并触发权限弹窗。
+
+---
+
+## 待确认
+
+- `AndroidSystemSource` / `CarPlayProtocolSource` / `VehicleBridgeSource` 目前位于 `core/data/system/`。若按"系统能力"语义继续收敛，可整体上移到 `core/system/`；本次 README 以现有路径为准。
+- `HomeActivity` 仍是 Greeting 模板，`feature/home` 落地时替换。

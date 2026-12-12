@@ -1,0 +1,184 @@
+package com.xiezhicheng.carplay.core.model
+
+/**
+ * 车机运行时实时状态根对象
+ * ⚠️【重要】仅内存持有，禁止持久化；App重启全部重新从系统/车机读取
+ */
+data class CarSystemInfo(
+    //蓝牙连接信息， 普通的蓝牙通道的 媒体信息（未建立CarPlay）
+    val bluetoothMediaInfo: BluetoothMediaInfo = BluetoothMediaInfo.Empty,
+    //车辆信息， 车速，油耗，转速等等
+    val vehicleState: VehicleState = VehicleState.Empty,
+    //中控屏的信息
+    val mainHubDisplayState: DeviceDisplayState = DeviceDisplayState(displayId = DisplayId.MAIN_HU),
+    //仪表屏幕的信息
+    val instrumentDisplayState: DeviceDisplayState = DeviceDisplayState(displayId = DisplayId.INSTRUMENT),
+    //时间位置天气信息
+    val locationWeatherInfo: LocationWeatherInfo = LocationWeatherInfo.Empty,
+    //CarPlay完整会话快照
+    val carPlayInfo: CarPlayInfo = CarPlayInfo.Empty
+) {
+    companion object {
+        val Empty = CarSystemInfo()
+    }
+}
+
+/**
+ * 蓝牙A2DP+AVRCP的多媒体元数据
+ * 场景：仅蓝牙连接播放音乐，CarPlay/iAP2尚未建立
+ * ⚠️ iPhone限制：无法获取专辑封面、播放进度(当前位置/总时长)；无标准歌词字段
+ * @param title 歌曲标题
+ * @param artist 歌手/艺术家
+ * @param album 专辑名称
+ * @param playState 播放状态：播放/暂停/停止
+ */
+data class BluetoothMediaInfo(
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val playState: BluetoothPlayState = BluetoothPlayState.STOPPED
+) {
+    companion object {
+        val Empty = BluetoothMediaInfo()
+    }
+}
+
+/**
+ * 蓝牙AVRCP播放状态（仅A2DP蓝牙多媒体，未建立CarPlay iAP2会话）
+ */
+enum class BluetoothPlayState {
+    STOPPED,
+    PLAYING,
+    PAUSED;
+
+    companion object {
+        fun fromKey(key: String): BluetoothPlayState {
+            return entries.firstOrNull { it.name == key } ?: STOPPED
+        }
+    }
+}
+
+/**
+ * 车辆实时状态
+ * 全部字段 val，不可变快照；由车机桥实时上报，仅内存持有，不持久化
+ * 未知/未获取到使用统一哨兵值 -1
+ */
+data class VehicleState(
+    /** 车速 km/h，-1 代表未知 */
+    val speed: Int = -1,
+    /** 总里程 km，-1 代表未知 */
+    val totalMileage: Int = -1,
+    /** 本次行程里程 km，null 代表未知（小数） */
+    val tripMileage: Float? = null,
+    /** 剩余续航 km，-1 代表未知 */
+    val remainRange: Int = -1,
+    /** 油量百分比 0~100；-1 未知 */
+    val fuelPercent: Int = -1,
+    /** 平均油耗 L/100km；null 代表未知 */
+    val avgFuelConsumption: Float? = null,
+    /** 空调温度 ℃；null 代表未知 */
+    val acTemperature: Float? = null,
+    /** 空调模式：自动 / 手动；null 未知 */
+    val acMode: AcMode? = null,
+    /** 空调循环模式：内循环 / 外循环；null 未知 */
+    val acCirculation: AcCirculation? = null,
+    /** 车窗状态汇总描述，例如：全部关闭、部分开启 */
+    val windowSummary: WindowSummary = WindowSummary.UNKNOWN,
+    /** 灯光状态 */
+    val lightState: LightState = LightState.UNKNOWN
+) {
+    companion object {
+        val Empty = VehicleState()
+    }
+}
+
+enum class AcMode {
+    AUTO, MANUAL
+}
+
+enum class AcCirculation {
+    INNER, OUTER
+}
+
+enum class WindowSummary {
+    UNKNOWN,
+    ALL_CLOSED,       // 全部关闭
+    PARTIALLY_OPEN    // 部分车窗/天窗打开
+}
+
+enum class LightState {
+    UNKNOWN,
+    OFF,
+    PARKING_LIGHT,    // 示宽灯
+    LOW_BEAM,         // 近光灯
+    HIGH_BEAM,        // 远光灯
+    AUTO_LOW_BEAM     // 自动大灯，近光点亮
+}
+
+/**
+ * 单块屏幕硬件实时状态
+ */
+data class DeviceDisplayState(
+    val displayId: DisplayId = DisplayId.UNKNOWN,
+    val physicalWidth: Int = 0,
+    val physicalHeight: Int = 0,
+    val dpi: Int = 0,
+    val orientation: DisplayOrientation = DisplayOrientation.UNKNOWN,
+    val systemSafeInset: SafeInset = SafeInset.Empty
+) {
+    companion object {
+        val Empty = DeviceDisplayState()
+    }
+}
+
+enum class DisplayId {
+    UNKNOWN,
+    MAIN_HU,    // 主中控屏
+    INSTRUMENT  // 仪表屏
+}
+
+enum class DisplayOrientation {
+    UNKNOWN,
+    PORTRAIT,
+    LANDSCAPE,
+    LANDSCAPE_REVERSE
+}
+
+data class SafeInset(
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0
+) {
+    companion object {
+        val Empty = SafeInset()
+    }
+}
+
+/**
+ * 位置、天气、节日快照
+ * 时间只保留时间戳，UI展示层自行格式化日期、星期、农历
+ * ⚠️节日信息非系统原生获取，需要本地节日库或者联网接口
+ */
+data class LocationWeatherInfo(
+    /** 基准时间戳（ms），UI 层自行格式化日期、星期、农历 */
+    val timestampMs: Long = -1,
+    // 位置
+    val longitude: Double? = null,
+    val latitude: Double? = null,
+    val cityName: String? = null,
+    val address: String? = null,
+    // 天气
+    val weatherDesc: String? = null,
+    val temperature: Float? = null,
+    val tempMin: Float? = null,
+    val tempMax: Float? = null,
+    val humidity: Int = -1,
+    val weatherIconKey: String? = null,
+    // 节日
+    val festivalName: String? = null
+) {
+    companion object {
+        val Empty = LocationWeatherInfo()
+    }
+}

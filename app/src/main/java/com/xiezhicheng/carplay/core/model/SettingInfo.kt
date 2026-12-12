@@ -1,0 +1,135 @@
+package com.xiezhicheng.carplay.core.model
+
+/**
+ * 持久化用户配置信息，App重启后从DataStore读取；
+ * ⚠️只存储用户偏好/历史配对配置；实时系统状态放在 CarSystemInfo（内存，不持久化）
+ */
+data class SettingInfo(
+    //主题信息
+    val themeMode: ThemeMode = ThemeMode.AUTO,
+    //热点信息
+    val wifiInfo: WifiInfo = WifiInfo.Empty,
+    //蓝牙连接的设备信息， 记录的是上次连接信息，后续的carplay都是使用这个配置的手机进行连接。
+    //⚠️此字段为磁盘快照，connectState不代表当前实时蓝牙状态；实时状态查看CarSystemInfo
+    val bluetoothDeviceInfo: BluetoothDeviceInfo = BluetoothDeviceInfo.Empty,
+    /**
+     * CarPlay渲染区域配置
+     * 注：当前业务仪表屏不运行CarPlay，instrumentAreaConfig保留作为扩展预留，实际业务不会下发给手机
+     */
+    val mainHubAreaConfig: CarPlayRenderAreaConfig = CarPlayRenderAreaConfig.Empty,
+    val instrumentAreaConfig: CarPlayRenderAreaConfig = CarPlayRenderAreaConfig.Empty,
+) {
+    companion object {
+        val Empty = SettingInfo(
+            themeMode = ThemeMode.AUTO,
+            wifiInfo = WifiInfo.Empty,
+            bluetoothDeviceInfo = BluetoothDeviceInfo.Empty,
+            mainHubAreaConfig = CarPlayRenderAreaConfig.Empty,
+            instrumentAreaConfig = CarPlayRenderAreaConfig.Empty
+        )
+    }
+}
+
+enum class ThemeMode {
+    LIGHT, DARK, AUTO;
+
+    companion object {
+        fun fromKey(key: String): ThemeMode {
+            return values().firstOrNull { it.name == key } ?: AUTO
+        }
+    }
+}
+
+/**
+ * WiFi连接配置信息
+ * @param ssid WiFi热点名称
+ * @param password WiFi热点密码
+ * @param interfaceName 网卡接口名称，部分车机需要指定网卡，例：wlan0、ap0；为空代表自动选择网卡
+ * @param mode WiFi工作模式
+ */
+data class WifiInfo(
+    val ssid: String,
+    val password: String,
+    val interfaceName: String,
+    val mode: WifiMode = WifiMode.AUTO
+) {
+    companion object {
+        val Empty = WifiInfo(
+            ssid = "",
+            password = "",
+            interfaceName = "",
+            mode = WifiMode.AUTO
+        )
+    }
+}
+
+/**
+ * wifi热点三种模式
+ */
+enum class WifiMode {
+    AUTO, DIRECT, CAR_HOTSPOT;
+
+    companion object {
+        fun fromKey(key: String): WifiMode {
+            return values().firstOrNull { it.name == key } ?: AUTO
+        }
+    }
+}
+
+/**
+ * 蓝牙设备连接状态
+ * IDLE：空闲，无设备
+ * PAIRED：已配对，未连接
+ * CONNECTED：已连接
+ */
+enum class BluetoothConnectState {
+    IDLE, PAIRED, CONNECTED;
+
+    companion object {
+        fun fromKey(key: String): BluetoothConnectState {
+            return values().firstOrNull { it.name == key } ?: IDLE
+        }
+    }
+}
+
+/**
+ * 手机端蓝牙设备信息，记录CarPlay配对手机蓝牙配置
+ * @param macAddress 蓝牙硬件MAC地址，唯一标识设备，不可为空
+ * @param deviceName 蓝牙设备友好名称（手机显示名称，可变化）
+ * @param connectState 当前蓝牙连接状态（持久化快照，非实时）
+ */
+data class BluetoothDeviceInfo(
+    val macAddress: String,
+    val deviceName: String,
+    val connectState: BluetoothConnectState = BluetoothConnectState.IDLE
+) {
+    companion object {
+        /** 空占位对象，用于无设备时初始化UI状态 */
+        val Empty = BluetoothDeviceInfo(
+            macAddress = "",
+            deviceName = "",
+            connectState = BluetoothConnectState.IDLE
+        )
+    }
+}
+
+/**
+ * CarPlay 输出视口配置，下发给 iPhone 用于渲染
+ * 用户可自定义，持久保存到 SettingInfo
+ */
+data class CarPlayRenderAreaConfig(
+    /** 渲染矩形左 */
+    val viewportLeft: Int = 0,
+    /** 渲染矩形上 */
+    val viewportTop: Int = 0,
+    /** 渲染宽度 */
+    val viewportWidth: Int = 0,
+    /** 渲染高度 */
+    val viewportHeight: Int = 0,
+    /** 是否同步车机夜间模式给 iPhone */
+    val syncNightMode: Boolean = false
+) {
+    companion object {
+        val Empty = CarPlayRenderAreaConfig()
+    }
+}
