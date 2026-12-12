@@ -64,31 +64,172 @@ enum class BluetoothPlayState {
  * 未知/未获取到使用统一哨兵值 -1
  */
 data class VehicleState(
-    /** 车速 km/h，-1 代表未知 */
-    val speed: Int = -1,
-    /** 总里程 km，-1 代表未知 */
-    val totalMileage: Int = -1,
-    /** 本次行程里程 km，null 代表未知（小数） */
-    val tripMileage: Float? = null,
-    /** 剩余续航 km，-1 代表未知 */
-    val remainRange: Int = -1,
-    /** 油量百分比 0~100；-1 未知 */
-    val fuelPercent: Int = -1,
-    /** 平均油耗 L/100km；null 代表未知 */
-    val avgFuelConsumption: Float? = null,
-    /** 空调温度 ℃；null 代表未知 */
-    val acTemperature: Float? = null,
+    /** 车速 km/h；null 未知 */
+    val speedKmh: Int? = null,
+    /** 总里程 km；null 未知 */
+    val totalMileageKm: Int? = null,
+    /** 本次行程里程 km；null 未知（博越 L FX11 未提供） */
+    val tripMileageKm: Float? = null,
+    /** 剩余续航 km；null 未知 */
+    val remainRangeKm: Int? = null,
+    /** 油量百分比 0~100；null 未知 */
+    val fuelPercent: Int? = null,
+    /** 动力电池电量百分比 0~100；null 未知（燃油车为空） */
+    val batteryPercent: Int? = null,
+    /** 发动机转速 rpm；null 未知 */
+    val rpm: Int? = null,
+    /** 挡位（PRND） */
+    val gear: GearPosition = GearPosition.UNKNOWN,
+    /** 变速箱挡位级别（原始值） */
+    val gearStage: Int? = null,
+    /** 车外温度 ℃ */
+    val ambientTemperatureC: Float? = null,
+    /** 车内温度 ℃ */
+    val cabinTemperatureC: Float? = null,
+    /** 空调设定温度 ℃；FX11 无设定值信号，保持 null */
+    val acTargetTemperatureC: Float? = null,
     /** 空调模式：自动 / 手动；null 未知 */
     val acMode: AcMode? = null,
     /** 空调循环模式：内循环 / 外循环；null 未知 */
     val acCirculation: AcCirculation? = null,
-    /** 车窗状态汇总描述，例如：全部关闭、部分开启 */
-    val windowSummary: WindowSummary = WindowSummary.UNKNOWN,
-    /** 灯光状态 */
-    val lightState: LightState = LightState.UNKNOWN
+    /** 车门锁：true 已上锁，false 未上锁，null 未知 */
+    val doorLocked: Boolean? = null,
+    /** 四门开闭状态 */
+    val doors: Doors = Doors.EMPTY,
+    /** 四窗开闭状态 */
+    val windows: Windows = Windows.EMPTY,
+    /** 灯光状态（远光/近光/示宽/后雾/转向） */
+    val lights: Lights = Lights.EMPTY,
+    /** 四轮胎压（kPa） */
+    val tires: TirePressures = TirePressures.EMPTY,
+    /** 泊车雷达距离（cm） */
+    val radars: RadarDistances = RadarDistances.EMPTY,
+    /** 后视镜折叠：true 已折叠，null 未知 */
+    val mirrorFolded: Boolean? = null,
+    /** 方向盘按键原始值（保留给按键学习） */
+    val steeringButton: Int? = null,
 ) {
+    /** 车窗汇总：全部关闭 / 部分开启 / 未知 */
+    val windowSummary: WindowSummary get() = windows.summary()
+
+    /** 灯光汇总状态 */
+    val lightState: LightState get() = lights.summary()
+
     companion object {
         val Empty = VehicleState()
+    }
+}
+
+/** PRND 挡位；车桥原始码 0=P / 1=R / 2=N / 3=D */
+enum class GearPosition {
+    UNKNOWN,
+    P,
+    R,
+    N,
+    D;
+
+    companion object {
+        fun fromCode(code: Int): GearPosition = when (code) {
+            0 -> P
+            1 -> R
+            2 -> N
+            3 -> D
+            else -> UNKNOWN
+        }
+    }
+}
+
+/** 四门状态；null 表示该门信号未知 */
+data class Doors(
+    val frontLeftOpen: Boolean? = null,
+    val frontRightOpen: Boolean? = null,
+    val rearLeftOpen: Boolean? = null,
+    val rearRightOpen: Boolean? = null,
+) {
+    /** 任意车门打开；全部未知返回 null */
+    val anyOpen: Boolean?
+        get() {
+            val known = listOf(frontLeftOpen, frontRightOpen, rearLeftOpen, rearRightOpen).filterNotNull()
+            return if (known.isEmpty()) null else known.any { it }
+        }
+
+    companion object {
+        val EMPTY = Doors()
+    }
+}
+
+/** 四窗状态；null 表示该窗信号未知 */
+data class Windows(
+    val frontLeftOpen: Boolean? = null,
+    val frontRightOpen: Boolean? = null,
+    val rearLeftOpen: Boolean? = null,
+    val rearRightOpen: Boolean? = null,
+) {
+    fun summary(): WindowSummary {
+        val known = listOf(frontLeftOpen, frontRightOpen, rearLeftOpen, rearRightOpen).filterNotNull()
+        return when {
+            known.isEmpty() -> WindowSummary.UNKNOWN
+            known.any { it } -> WindowSummary.PARTIALLY_OPEN
+            known.size < 4 -> WindowSummary.UNKNOWN
+            else -> WindowSummary.ALL_CLOSED
+        }
+    }
+
+    companion object {
+        val EMPTY = Windows()
+    }
+}
+
+/** 灯光状态；null 表示对应信号未知 */
+data class Lights(
+    val highBeamOn: Boolean? = null,
+    val lowBeamOn: Boolean? = null,
+    val positionLightOn: Boolean? = null,
+    val rearFogLightOn: Boolean? = null,
+    val leftIndicatorOn: Boolean? = null,
+    val rightIndicatorOn: Boolean? = null,
+) {
+    fun summary(): LightState {
+        val high = highBeamOn
+        val low = lowBeamOn
+        val position = positionLightOn
+        return when {
+            high == true -> LightState.HIGH_BEAM
+            low == true -> LightState.LOW_BEAM
+            position == true -> LightState.PARKING_LIGHT
+            listOf(high, low, position).all { it == false } -> LightState.OFF
+            else -> LightState.UNKNOWN
+        }
+    }
+
+    companion object {
+        val EMPTY = Lights()
+    }
+}
+
+/** 四轮胎压，单位 kPa；null 表示未知 */
+data class TirePressures(
+    val frontLeftKpa: Float? = null,
+    val frontRightKpa: Float? = null,
+    val rearLeftKpa: Float? = null,
+    val rearRightKpa: Float? = null,
+) {
+    companion object {
+        val EMPTY = TirePressures()
+    }
+}
+
+/** 泊车雷达距离，单位 cm；null 表示未知 */
+data class RadarDistances(
+    val frontLeftCm: Int? = null,
+    val frontRightCm: Int? = null,
+    val rearLeftOuterCm: Int? = null,
+    val rearLeftInnerCm: Int? = null,
+    val rearRightInnerCm: Int? = null,
+    val rearRightOuterCm: Int? = null,
+) {
+    companion object {
+        val EMPTY = RadarDistances()
     }
 }
 

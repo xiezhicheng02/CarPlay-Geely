@@ -288,11 +288,16 @@ internal class BridgeCore(val context: android.content.Context) : Closeable {
             context.packageManager.getPackagesForUid(uid)
         }.getOrNull().orEmpty()
         for (name in packages) {
+            val digest = signatureDigest(name) ?: continue
+            // 同一证书签名的客户端（本项目 app + 车桥一起签名）直接放行，避免把包名写死。
+            if (digest == ownSignatureDigest) return
             val allowed = AUTHORIZED[name] ?: continue
-            if (signatureDigest(name)?.let { it in allowed } == true) return
+            if (digest in allowed) return
         }
         throw SecurityException("Client not authorized for vehicle properties")
     }
+
+    private val ownSignatureDigest: String? by lazy { signatureDigest(context.packageName) }
 
     private fun signatureDigest(packageName: String): String? = runCatching {
         val info = context.packageManager.getPackageInfo(

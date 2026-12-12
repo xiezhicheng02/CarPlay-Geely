@@ -227,7 +227,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | `AndroidSystemSource.kt` | Android 标准 API | **已实现**：主中控屏 + 仪表屏尺寸/旋转/DPI/安全区；定位经纬度/时间戳；媒体信息走 `MediaSessionManager`（`OnActiveSessionsChangedListener` + `MediaController.Callback`，读歌名/歌手/专辑/播放状态），无会话时用 A2DP Sink 广播兜底（只有播放状态） |
 | `MediaNotificationListenerService.kt` | 系统通知监听 | 仅用于申请“通知使用权”，本身不读取/不保存通知内容；`MediaSessionManager.getActiveSessions` 依赖它 |
 | `CarPlayProtocolSource.kt` | CarPlay iAP2 协议栈 | 占位：提供 `onCarPlayConnected` / `onCarPlayAudioChanged` / `onCarPlayDisconnected` 三个回调供协议层调用 |
-| `VehicleBridgeSource.kt` | 车机私有 AIDL / CAN 桥 | 占位：`startObserve/stopObserve` 待绑定厂商服务；`onVehicleStateUpdate` / `onVehicleBridgeDisconnect` 供桥接回调 |
+| `VehicleBridgeSource.kt` | 车机私有 AIDL / CAN 桥 | **已实现**：绑定 `com.geely.desktop.vehicle.bridge` 的 `IVehicleProperties`，1s 轮询 `readProperties()`，经 `VehicleStateMapper` 写入 `CarSystemInfo.vehicle`；首次连接自动保存博越L FX11 profile；桥缺失/未授权时降级为 `VehicleState.Empty` 并只记一次日志 |
 
 要点：
 
@@ -240,6 +240,21 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - 旋转映射：`ROTATION_0/180 → PORTRAIT`、`ROTATION_90 → LANDSCAPE`、`ROTATION_270 → LANDSCAPE_REVERSE`（模型无"反向竖屏"，180° 归 PORTRAIT）。
 - 定位/蓝牙权限均需在 Manifest 与运行时同时处理：Manifest 已声明 `ACCESS_COARSE/FINE_LOCATION`；未授予时数据源直接跳过，不 crash、不刷 lint。
 - 数据源不持有 Activity，构造参数只有 `Context`（内部用 `applicationContext`）、`MutableStateFlow`、`CoroutineScope`。
+
+### 车辆数据（`VehicleState` / 车辆数据桥）
+
+`CarSystemInfo.vehicle` 由 `core/data/system/VehicleBridgeSource.kt` 填充，数据来自独立安装的**车辆数据桥** `com.geely.desktop.vehicle.bridge`（`vehicle-bridge/` 模块）：
+
+- 桥通过 AIDL `IVehicleProperties.readProperties()` 返回 `values`/`units`/`states` 三个 Bundle；`states[field] != "READ_OK"` 的属性视为未知；
+- **字段一律可空**（`null` = 未知/不可用），不用 -1 或 0 兜底；缺失字段 UI 显示 `--`；
+- 首连若桥没有车型配置，App 会自动 `saveProfile(presets() 中 model 含 "FX11" 的预设)`（即 **博越 L · FX11**，34 个 bindings）；换车型时在桥里激活对应 profile 即可，App 不改代码；
+- 读取在 `Dispatchers.IO` 轮询（1s），桥调用禁止主线程；失败/断开时写入 `VehicleState.Empty`，只打一次 warning；
+- **权限与可见性**：
+  - App Manifest 必须在 `targetSdk 37` 下声明 `<queries><package android:name="com.geely.desktop.vehicle.bridge" /></queries>`，否则 `getPackageInfo` 不可见，会误报“请先安装车辆数据桥”；
+  - 桥的 `VehiclePropertiesService.assertCaller()` 采用证书白名单：允许**与桥同一签名**的客户端（本项目 app 与 bridge 一起签名即可），并保留旧 DiPlay 包白名单；
+- 字段映射（`VehicleStateMapper.kt`）：`SPEED→speedKmh`、`RPM→rpm`（桥 scale 0.5）、`GEAR_STAGE→gear`、`DOOR_*→doors`、`WINDOW_*→windows`、`TIRE_*→tires`（桥已把 800..5000 kPa 归一化）、`RADAR_*→radars`、`AMBIENT/CABIN_TEMPERATURE→温度`、`LEFT/RIGHT_INDICATOR、HIGH/LOW_BEAM、POSITION_LIGHT、REAR_FOG_LIGHT→lights`、`MIRROR_FOLDED`、`ODOMETER`、`GEAR_STAGE` 等；`FLAG_*` 二进制值按 `>=0.5` 判真。
+
+验证命令：`:app:testDebugUnitTest --tests com.xiezhicheng.carplay.core.data.system.VehicleStateMapperTest`；实车检查见文末清单。
 
 ### `core/view/design/` —— 设计系统
 

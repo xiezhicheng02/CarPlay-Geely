@@ -21,9 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xiezhicheng.carplay.core.data.system.AndroidSystemSource
+import com.xiezhicheng.carplay.core.data.system.VehicleBridgeSource
 import com.xiezhicheng.carplay.core.model.BluetoothMediaInfo
 import com.xiezhicheng.carplay.core.model.BluetoothPlayState
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
+import com.xiezhicheng.carplay.core.model.VehicleState
+import com.xiezhicheng.carplay.core.model.WindowSummary
 import com.xiezhicheng.carplay.core.view.design.CarPlayGeelyTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -37,6 +40,7 @@ class HomeActivity : ComponentActivity() {
 
     private val systemFlow = MutableStateFlow(CarSystemInfo())
     private lateinit var systemSource: AndroidSystemSource
+    private lateinit var vehicleSource: VehicleBridgeSource
 
     private var hasMediaAccess by mutableStateOf(false)
 
@@ -45,6 +49,7 @@ class HomeActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         systemSource = AndroidSystemSource(applicationContext, systemFlow)
+        vehicleSource = VehicleBridgeSource(applicationContext, systemFlow)
         hasMediaAccess = systemSource.hasMediaSessionAccess()
 
         setContent {
@@ -53,6 +58,7 @@ class HomeActivity : ComponentActivity() {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     HomeContent(
                         media = systemInfo.bluetoothMediaInfo,
+                        vehicle = systemInfo.vehicleState,
                         hasMediaAccess = hasMediaAccess,
                         onRequestMediaAccess = systemSource::openMediaSessionAccessSettings,
                         modifier = Modifier.padding(innerPadding)
@@ -65,6 +71,7 @@ class HomeActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         systemSource.startObserve()
+        vehicleSource.startObserve()
     }
 
     override fun onResume() {
@@ -76,6 +83,7 @@ class HomeActivity : ComponentActivity() {
 
     override fun onStop() {
         systemSource.stopObserve()
+        vehicleSource.stopObserve()
         super.onStop()
     }
 }
@@ -83,6 +91,7 @@ class HomeActivity : ComponentActivity() {
 @Composable
 private fun HomeContent(
     media: BluetoothMediaInfo,
+    vehicle: VehicleState,
     hasMediaAccess: Boolean,
     onRequestMediaAccess: () -> Unit,
     modifier: Modifier = Modifier
@@ -107,6 +116,30 @@ private fun HomeContent(
                 BluetoothPlayState.PAUSED -> "已暂停"
                 BluetoothPlayState.STOPPED -> "未播放"
             },
+            style = MaterialTheme.typography.bodyMedium
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+        Text(text = "车辆信息", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "车速 ${vehicle.speedKmh?.let { "$it km/h" } ?: "--"} · 转速 ${vehicle.rpm?.let { "$it rpm" } ?: "--"}",
+            style = MaterialTheme.typography.bodyLarge
+        )
+        Text(
+            text = "挡位 ${vehicle.gear.name} · 车门 ${vehicle.doors.anyOpen?.let { if (it) "有车门未关" else "已关闭" } ?: "未知"}",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Text(
+            text = "车窗 ${when (vehicle.windowSummary) {
+                WindowSummary.ALL_CLOSED -> "全部关闭"
+                WindowSummary.PARTIALLY_OPEN -> "部分开启"
+                WindowSummary.UNKNOWN -> "未知"
+            }} · 灯光 ${vehicle.lightState.name}",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Text(
+            text = "胎压 ${vehicle.tires.frontLeftKpa?.let { "%.0f kPa".format(it) } ?: "--"}（左前）· 车外 ${vehicle.ambientTemperatureC?.let { "%.1f℃".format(it) } ?: "--"}",
             style = MaterialTheme.typography.bodyMedium
         )
 

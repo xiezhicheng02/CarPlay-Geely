@@ -4,6 +4,11 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
+    <!-- Android 11+ 包可见性：需要查询/绑定车辆数据桥 -->
+    <queries>
+        <package android:name="com.geely.desktop.vehicle.bridge" />
+    </queries>
+
     <application
         android:name=".app.CarPlayGeelyApp"
         android:allowBackup="true"
