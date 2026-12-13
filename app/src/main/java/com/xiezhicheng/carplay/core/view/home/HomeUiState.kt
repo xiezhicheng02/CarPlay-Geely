@@ -1,5 +1,8 @@
 package com.xiezhicheng.carplay.core.view.home
 
+import com.xiezhicheng.carplay.core.data.demo.DemoCarData
+import com.xiezhicheng.carplay.core.model.CarSystemInfo
+import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
 import com.xiezhicheng.carplay.core.view.design.components.VehicleStatUi
 
@@ -14,7 +17,17 @@ data class HomeUiState(
     val vehicle: VehicleOverviewUi = VehicleOverviewUi(),
     val carPlay: CarPlayCardUi = CarPlayCardUi(),
     val music: MusicUi = MusicUi(),
-)
+) {
+    companion object {
+        /** 预览/截图用：系统时间 + 演示数据；运行时不使用。 */
+        fun preview(nowMs: Long = System.currentTimeMillis()): HomeUiState = HomeUiMapper.map(
+            carSystem = DemoCarData.merge(CarSystemInfo()),
+            settings = SettingInfo(),
+            nowMs = nowMs,
+            mediaAccessGranted = false,
+        )
+    }
+}
 
 /** 顶部时间/位置/天气/主题。 */
 data class StatusUi(
@@ -30,6 +43,8 @@ data class StatusUi(
 /** 车辆概览（6 个指标格）。 */
 data class VehicleOverviewUi(
     val stats: List<VehicleStatUi> = emptyList(),
+    /** 是否拿到过真实车辆信号；false 时用占位数据但卡片仍占位 */
+    val hasData: Boolean = false,
 )
 
 /** CarPlay 连接卡片。 */

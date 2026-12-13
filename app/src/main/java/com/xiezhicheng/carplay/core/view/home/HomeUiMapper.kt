@@ -1,14 +1,20 @@
 package com.xiezhicheng.carplay.core.view.home
 
 import com.xiezhicheng.carplay.core.model.BluetoothMediaInfo
+import com.xiezhicheng.carplay.core.model.Doors
 import com.xiezhicheng.carplay.core.model.BluetoothPlayState
 import com.xiezhicheng.carplay.core.model.CarPlayAudioInfo
 import com.xiezhicheng.carplay.core.model.CarPlayConnectionType
 import com.xiezhicheng.carplay.core.model.CarPlayInfo
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
+import com.xiezhicheng.carplay.core.model.GearPosition
+import com.xiezhicheng.carplay.core.model.Lights
 import com.xiezhicheng.carplay.core.model.PlayState
+import com.xiezhicheng.carplay.core.model.RadarDistances
+import com.xiezhicheng.carplay.core.model.TirePressures
 import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.VehicleState
+import com.xiezhicheng.carplay.core.model.Windows
 import com.xiezhicheng.carplay.core.view.design.HomeIcon
 import com.xiezhicheng.carplay.core.view.design.components.VehicleStatUi
 
@@ -18,6 +24,18 @@ import com.xiezhicheng.carplay.core.view.design.components.VehicleStatUi
  * 真实数据优先：字段缺失时返回 "--"，绝不填充假数据。
  * 该对象不依赖 Android 环境，可在 JVM 单测中直接验证。
  */
+/** 车辆是否拿到过任何真实信号；全空时首页卡片展示占位但仍占位。 */
+private fun VehicleState.hasAnySignal(): Boolean =
+    this != VehicleState.Empty && (
+        speedKmh != null || rpm != null || totalMileageKm != null || remainRangeKm != null ||
+            fuelPercent != null || batteryPercent != null ||
+            ambientTemperatureC != null || cabinTemperatureC != null || acTargetTemperatureC != null ||
+            gear != GearPosition.UNKNOWN || doorLocked != null || gearStage != null ||
+            doors != Doors.EMPTY || windows != Windows.EMPTY || lights != Lights.EMPTY ||
+            tires != TirePressures.EMPTY || radars != RadarDistances.EMPTY ||
+            mirrorFolded != null || averageFuelConsumptionLPer100Km != null
+        )
+
 object HomeUiMapper {
 
     fun map(
@@ -26,6 +44,7 @@ object HomeUiMapper {
         nowMs: Long,
         mediaAccessGranted: Boolean,
     ): HomeUiState {
+        val effectiveNowMs = if (nowMs > 0L) nowMs else System.currentTimeMillis()
         val vehicle = carSystem.vehicleState
         val carPlay = carSystem.carPlayInfo
         val connected = carPlay.isConnection
@@ -36,14 +55,17 @@ object HomeUiMapper {
             settings.bluetoothDeviceInfo.deviceName.isNotBlank()
 
         return HomeUiState(
-            status = mapStatus(carSystem, settings, nowMs),
-            vehicle = VehicleOverviewUi(stats = mapVehicleStats(vehicle)),
+            status = mapStatus(carSystem, settings, effectiveNowMs),
+            vehicle = VehicleOverviewUi(
+                stats = mapVehicleStats(vehicle),
+                hasData = vehicle.hasAnySignal(),
+            ),
             carPlay = mapCarPlay(
                 connected = connected,
                 connectionType = carPlay.carPlayPhoneInfo.connectionType,
                 phoneName = phoneName,
                 lastMs = settings.lastCarPlayConnectedAtMs,
-                nowMs = nowMs,
+                nowMs = effectiveNowMs,
                 wirelessReady = wirelessReady,
             ),
             music = mapMusic(

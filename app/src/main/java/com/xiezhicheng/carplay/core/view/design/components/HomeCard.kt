@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ fun HomeCard(
     modifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(20.dp),
     shapeRadius: Dp = 24.dp,
+    fillHeight: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = HomeTheme.colors
@@ -33,6 +35,11 @@ fun HomeCard(
         border = BorderStroke(1.dp, colors.cardBorder),
         shadowElevation = 2.dp,
     ) {
-        Column(modifier = Modifier.padding(padding), content = content)
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier),
+            content = content,
+        )
     }
 }

@@ -130,9 +130,13 @@ private fun ThemePill(themeMode: ThemeMode, onToggleTheme: () -> Unit) {
 fun VehicleOverviewCard(
     overview: VehicleOverviewUi,
     modifier: Modifier = Modifier,
+    fillHeight: Boolean = false,
 ) {
-    HomeCard(modifier = modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    HomeCard(modifier = modifier, fillHeight = fillHeight) {
+        Column(
+            modifier = if (fillHeight) Modifier.fillMaxHeight() else Modifier,
+            verticalArrangement = if (fillHeight) Arrangement.SpaceEvenly else Arrangement.spacedBy(16.dp),
+        ) {
             overview.stats.chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -158,9 +162,10 @@ fun CarPlayCard(
     onCall: () -> Unit,
     onSiri: () -> Unit,
     modifier: Modifier = Modifier,
+    fillHeight: Boolean = false,
 ) {
     val colors = HomeTheme.colors
-    HomeCard(modifier = modifier) {
+    HomeCard(modifier = modifier, fillHeight = fillHeight) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -196,7 +201,9 @@ fun CarPlayCard(
         }
         Spacer(Modifier.height(14.dp))
         Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (fillHeight) Modifier.weight(1f) else Modifier.height(IntrinsicSize.Min)),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             NavSyncPanel(
@@ -209,12 +216,14 @@ fun CarPlayCard(
                     onCall = onCall,
                     onSiri = onSiri,
                     modifier = Modifier.weight(1.25f),
+                    stretch = fillHeight,
                 )
             } else {
                 IdleConnectPanel(
                     carPlay = carPlay,
                     onConnect = onConnect,
                     modifier = Modifier.weight(1.25f),
+                    stretch = fillHeight,
                 )
             }
         }
@@ -275,9 +284,13 @@ private fun IdleConnectPanel(
     carPlay: CarPlayCardUi,
     onConnect: () -> Unit,
     modifier: Modifier = Modifier,
+    stretch: Boolean = false,
 ) {
     val colors = HomeTheme.colors
-    Column(modifier = modifier) {
+    Column(
+        modifier = if (stretch) modifier.fillMaxHeight() else modifier,
+        verticalArrangement = if (stretch) Arrangement.SpaceBetween else Arrangement.Top,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -353,9 +366,13 @@ private fun ConnectedPhonePanel(
     onCall: () -> Unit,
     onSiri: () -> Unit,
     modifier: Modifier = Modifier,
+    stretch: Boolean = false,
 ) {
     val colors = HomeTheme.colors
-    Column(modifier = modifier) {
+    Column(
+        modifier = if (stretch) modifier.fillMaxHeight() else modifier,
+        verticalArrangement = if (stretch) Arrangement.SpaceBetween else Arrangement.Top,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = carPlay.phoneName.ifBlank { "iPhone" },
@@ -413,10 +430,15 @@ fun MusicCard(
     music: MusicUi,
     actions: HomeActions,
     modifier: Modifier = Modifier,
+    fillHeight: Boolean = false,
 ) {
     val colors = HomeTheme.colors
-    HomeCard(modifier = modifier) {
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+    HomeCard(modifier = modifier, fillHeight = fillHeight) {
+        Row(
+            modifier = if (fillHeight) Modifier.fillMaxHeight() else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = music.title.ifBlank { "暂无媒体" },

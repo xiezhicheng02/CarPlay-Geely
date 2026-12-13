@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.xiezhicheng.carplay.core.data.store.SettingsRepository
 import com.xiezhicheng.carplay.core.view.home.HomeActions
 import com.xiezhicheng.carplay.core.view.home.HomeUiMapper
+import com.xiezhicheng.carplay.core.view.home.HomeTexts
 import com.xiezhicheng.carplay.core.view.home.HomeUiState
+import com.xiezhicheng.carplay.core.view.home.StatusUi
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
 import kotlinx.coroutines.delay
@@ -54,7 +56,9 @@ class HomeViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = HomeUiState(),
+        initialValue = HomeUiState(
+            status = StatusUi(timeText = HomeTexts.clock(clock())),
+        ),
     )
 
     /**

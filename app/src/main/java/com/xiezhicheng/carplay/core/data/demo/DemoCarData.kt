@@ -8,6 +8,7 @@ import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import com.xiezhicheng.carplay.core.model.Doors
 import com.xiezhicheng.carplay.core.model.GearPosition
 import com.xiezhicheng.carplay.core.model.Lights
+import com.xiezhicheng.carplay.core.model.LocationWeatherInfo
 import com.xiezhicheng.carplay.core.model.TirePressures
 import com.xiezhicheng.carplay.core.model.VehicleState
 import com.xiezhicheng.carplay.core.model.Windows
@@ -20,6 +21,10 @@ import com.xiezhicheng.carplay.core.model.Windows
  * release 构建不会注入。
  */
 object DemoCarData {
+
+    /** 是否启用演示数据回填：debug 默认开，可用 Intent extra `demo=false` 关闭。 */
+    @Volatile
+    var enabled: Boolean = false
 
     val vehicleState: VehicleState = VehicleState(
         speedKmh = 68,
@@ -73,11 +78,32 @@ object DemoCarData {
         canPlayPause = true,
     )
 
+    val locationWeatherInfo: LocationWeatherInfo = LocationWeatherInfo(
+        cityName = "宁波",
+        weatherDesc = "多云",
+        temperature = 10f,
+        humidity = 62,
+    )
+
     /** 真实字段优先：车辆全空时使用样例，媒体标题为空时使用样例。 */
     fun merge(info: CarSystemInfo): CarSystemInfo {
         val vehicle = if (info.vehicleState == VehicleState.Empty) vehicleState else info.vehicleState
         val media = if (info.bluetoothMediaInfo.title.isBlank()) mediaInfo else info.bluetoothMediaInfo
-        if (vehicle === info.vehicleState && media === info.bluetoothMediaInfo) return info
-        return info.copy(vehicleState = vehicle, bluetoothMediaInfo = media)
+        val weather = if (info.locationWeatherInfo == LocationWeatherInfo.Empty) {
+            locationWeatherInfo
+        } else {
+            info.locationWeatherInfo
+        }
+        if (vehicle === info.vehicleState &&
+            media === info.bluetoothMediaInfo &&
+            weather === info.locationWeatherInfo
+        ) {
+            return info
+        }
+        return info.copy(
+            vehicleState = vehicle,
+            bluetoothMediaInfo = media,
+            locationWeatherInfo = weather,
+        )
     }
 }

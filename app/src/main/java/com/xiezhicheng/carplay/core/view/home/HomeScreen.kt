@@ -3,12 +3,12 @@ package com.xiezhicheng.carplay.core.view.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -30,34 +30,50 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = HomeTheme.colors
+    val vehicleExpanded = !state.vehicle.hasData
+    val musicExpanded = !state.music.hasMedia
+    val carPlayExpanded = !vehicleExpanded && !musicExpanded
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
             .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 30.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 30.dp, vertical = 16.dp),
     ) {
         HomeStatusBar(
             status = state.status,
             onToggleTheme = onToggleTheme,
         )
-        VehicleOverviewCard(overview = state.vehicle, modifier = Modifier.heightIn(min = 176.dp))
-        CarPlayCard(
-            modifier = Modifier.heightIn(min = 330.dp),
-            carPlay = state.carPlay,
-            onOpenSettings = actions::onOpenSettings,
-            onConnect = actions::onConnect,
-            onDisconnect = actions::onDisconnect,
-            onCall = actions::onCall,
-            onSiri = actions::onSiri,
-        )
-        MusicCard(
-            music = state.music,
-            actions = actions,
-            modifier = Modifier.heightIn(min = 214.dp),
-        )
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            VehicleOverviewCard(
+                overview = state.vehicle,
+                modifier = if (vehicleExpanded) Modifier.weight(1f) else Modifier,
+                fillHeight = vehicleExpanded,
+            )
+            CarPlayCard(
+                carPlay = state.carPlay,
+                onOpenSettings = actions::onOpenSettings,
+                onConnect = actions::onConnect,
+                onDisconnect = actions::onDisconnect,
+                onCall = actions::onCall,
+                onSiri = actions::onSiri,
+                modifier = if (carPlayExpanded) Modifier.weight(1f) else Modifier,
+                fillHeight = carPlayExpanded,
+            )
+            MusicCard(
+                music = state.music,
+                actions = actions,
+                modifier = if (musicExpanded) Modifier.weight(1f) else Modifier,
+                fillHeight = musicExpanded,
+            )
+        }
     }
 }
 
@@ -65,7 +81,7 @@ fun HomeScreen(
 @Composable
 private fun HomeScreenLightPreview() {
     CarPlayGeelyTheme(themeMode = ThemeMode.LIGHT) {
-        HomeScreen(state = HomeUiState(), actions = object : HomeActions {}, onToggleTheme = {})
+        HomeScreen(state = HomeUiState.preview(), actions = object : HomeActions {}, onToggleTheme = {})
     }
 }
 
@@ -73,6 +89,6 @@ private fun HomeScreenLightPreview() {
 @Composable
 private fun HomeScreenDarkPreview() {
     CarPlayGeelyTheme(themeMode = ThemeMode.DARK) {
-        HomeScreen(state = HomeUiState(), actions = object : HomeActions {}, onToggleTheme = {})
+        HomeScreen(state = HomeUiState.preview(), actions = object : HomeActions {}, onToggleTheme = {})
     }
 }
