@@ -14,7 +14,7 @@
 | 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡）、`core/vm/home` 首页 ViewModel |
 | 未开始 | `feature/*` 各屏、`navigation`、设计系统组件与品牌色、协议栈接入 |
 
-首页按设计稿实现（`core/view/home`）：**顶部信息已并入车辆信息卡**（首行是大号时钟 + 星期·日期 + 位置/天气/亮暗切换），其下是 6 项车辆统计；CarPlay 卡与媒体卡各占剩余高度的一半。媒体卡的标题/歌手/歌词、进度与控制按钮居中，音量按钮默认收起，点击后在控制行内展开一条 3dp 细滑条；页面背景由 `drawBehind` 绘制竖向渐变与光晕，窗口 inset 交给 `safeDrawingPadding()`，避免遮挡系统状态栏。三张卡片均为自适应高度，不再使用固定 `heightIn(min=…)`。亮/暗效果见 `docs/screenshots/home-light.png`、`docs/screenshots/home-dark.png`。
+首页按设计稿实现（`core/view/home`）：**顶部信息已并入车辆信息卡**（首行是大号时钟 + 星期·日期 + 位置/天气/亮暗切换），其下是 6 项车辆统计；CarPlay 卡与媒体卡各占剩余高度的一半。媒体卡的标题/歌手/歌词、进度与控制按钮居中；播放键为蓝色圆形按钮，上一首/下一首/音量用无底色图标（与设计稿一致）；音量默认收起，点击后在控制行内展开一条 2dp 细滑条（8dp 小圆点指示进度）；页面背景由 `drawBehind` 绘制竖向渐变与光晕，窗口 inset 交给 `safeDrawingPadding()`，避免遮挡系统状态栏。三张卡片均为自适应高度，不再使用固定 `heightIn(min=…)`。亮/暗效果见 `docs/screenshots/home-light.png`、`docs/screenshots/home-dark.png`。
 
 > 联调提示：debug 包会通过 `core/data/demo/DemoCarData` 把缺失的车辆/媒体字段补成样例值（真实字段优先），release 构建不注入；用于在没有车桥/媒体源时预览完整设计稿。
 

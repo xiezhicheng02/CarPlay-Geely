@@ -41,6 +41,7 @@ import com.xiezhicheng.carplay.core.view.design.components.HomeCard
 import com.xiezhicheng.carplay.core.view.design.components.HomeCircleIconButton
 import com.xiezhicheng.carplay.core.view.design.components.HomeGhostButton
 import com.xiezhicheng.carplay.core.view.design.components.HomePillBadge
+import com.xiezhicheng.carplay.core.view.design.components.HomePlainIconButton
 import com.xiezhicheng.carplay.core.view.design.components.HomePrimaryButton
 import com.xiezhicheng.carplay.core.view.design.components.HomeProgressBar
 import com.xiezhicheng.carplay.core.view.design.components.HomeVolumeSlider
@@ -495,11 +496,12 @@ fun MusicCard(
                     }
                     if (music.lyrics.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
-                        music.lyrics.take(2).forEach { line ->
+                        music.lyrics.take(2).forEachIndexed { index, line ->
                             Text(
                                 text = line,
                                 color = colors.textTertiary,
                                 fontSize = 13.sp,
+                                fontWeight = if (index == 1) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
@@ -540,13 +542,13 @@ fun MusicCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        HomeCircleIconButton(
+                        HomePlainIconButton(
                             icon = HomeIcon.PREVIOUS.iconVector(),
                             contentDescription = "上一首",
                             enabled = music.hasMedia && music.canSkipPrevious,
                             onClick = actions::onSkipPrevious,
                         )
-                        Spacer(Modifier.width(18.dp))
+                        Spacer(Modifier.width(14.dp))
                         HomeCircleIconButton(
                             icon = if (music.isPlaying) HomeIcon.PAUSE.iconVector() else HomeIcon.PLAY.iconVector(),
                             contentDescription = if (music.isPlaying) "暂停" else "播放",
@@ -554,25 +556,25 @@ fun MusicCard(
                             enabled = music.hasMedia && music.canPlayPause,
                             onClick = actions::onPlayPause,
                         )
-                        Spacer(Modifier.width(18.dp))
-                        HomeCircleIconButton(
+                        Spacer(Modifier.width(14.dp))
+                        HomePlainIconButton(
                             icon = HomeIcon.NEXT.iconVector(),
                             contentDescription = "下一首",
                             enabled = music.hasMedia && music.canSkipNext,
                             onClick = actions::onSkipNext,
                         )
-                        Spacer(Modifier.width(26.dp))
-                        HomeCircleIconButton(
+                        Spacer(Modifier.width(20.dp))
+                        HomePlainIconButton(
                             icon = HomeIcon.VOLUME.iconVector(),
                             contentDescription = if (volumeExpanded) "收起音量" else "音量",
                             enabled = music.hasMedia && music.volumePercent >= 0,
                             onClick = { volumeExpanded = !volumeExpanded },
                         )
                         if (volumeExpanded && music.hasMedia && music.volumePercent >= 0) {
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                             HomeVolumeSlider(
                                 progress = music.volumePercent / 100f,
-                                modifier = Modifier.width(110.dp),
+                                modifier = Modifier.width(96.dp),
                                 onProgressChange = { actions.onVolumeChange((it * 100).toInt()) },
                             )
                         }

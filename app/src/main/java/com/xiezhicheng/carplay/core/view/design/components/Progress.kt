@@ -84,21 +84,21 @@ fun HomeVolumeSlider(
                     disabledThumbColor = colors.textTertiary,
                 ),
                 enabled = enabled,
-                thumbSize = DpSize(12.dp, 12.dp),
+                thumbSize = DpSize(8.dp, 8.dp),
             )
         },
         track = { state ->
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(2.dp)
                     .clip(CircleShape)
                     .background(colors.divider),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(state.value.coerceIn(0f, 1f))
-                        .height(3.dp)
+                        .height(2.dp)
                         .background(if (enabled) colors.accent else colors.textTertiary),
                 )
             }

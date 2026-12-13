@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -187,5 +188,32 @@ fun TransportTile(
             Spacer(Modifier.height(4.dp))
             Text(text = hintText, color = colors.textTertiary, fontSize = 11.sp, maxLines = 2)
         }
+    }
+}
+
+
+/** 无胶囊底色的图标按钮（设计稿中上一首/下一首/音量的样式）。 */
+@Composable
+fun HomePlainIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val colors = HomeTheme.colors
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) colors.textSecondary else colors.textTertiary.copy(alpha = 0.6f),
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
