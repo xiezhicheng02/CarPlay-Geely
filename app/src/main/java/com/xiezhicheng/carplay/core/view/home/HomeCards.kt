@@ -19,6 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -444,81 +448,73 @@ fun MusicCard(
     fillHeight: Boolean = false,
 ) {
     val colors = HomeTheme.colors
-    HomeCard(modifier = modifier, fillHeight = fillHeight) {
+    var volumeExpanded by remember { mutableStateOf(false) }
+    HomeCard(
+        modifier = modifier,
+        fillHeight = fillHeight,
+        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+    ) {
         Row(
             modifier = if (fillHeight) Modifier.fillMaxHeight() else Modifier,
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = music.title.ifBlank { "暂无媒体" },
-                    color = colors.textPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (music.artist.isNotBlank()) {
+                // 标题 / 歌手 / 歌词
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = listOf(music.artist, music.album)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · "),
-                        color = colors.textSecondary,
-                        fontSize = 15.sp,
+                        text = music.title.ifBlank { "暂无媒体" },
+                        color = colors.textPrimary,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                }
-                if (music.lyrics.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    music.lyrics.take(2).forEach { line ->
+                    if (music.artist.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = line,
-                            color = colors.textTertiary,
-                            fontSize = 13.sp,
+                            text = listOf(music.artist, music.album)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            color = colors.textSecondary,
+                            fontSize = 15.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                }
-                Spacer(Modifier.height(14.dp))
-                if (!music.hasMedia) {
-                    Text(
-                        text = if (!music.mediaAccessGranted) {
-                            "授予通知使用权后，可显示车机播放器的歌曲信息"
-                        } else {
-                            "未播放"
-                        },
-                        color = colors.textTertiary,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (!music.mediaAccessGranted) {
-                        Spacer(Modifier.height(12.dp))
-                        HomeGhostButton(
-                            text = "去授权",
-                            icon = HomeIcon.SETTINGS.iconVector(),
-                            onClick = actions::onOpenMediaAccessSettings,
-                        )
+                    if (music.lyrics.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        music.lyrics.take(2).forEach { line ->
+                            Text(
+                                text = line,
+                                color = colors.textTertiary,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
-                } else {
+                }
+
+                // 进度 / 时间
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val progress = if (music.positionMs >= 0 && music.durationMs > 0) {
                         music.positionMs.toFloat() / music.durationMs
                     } else 0f
-                    HomeProgressBar(progress = progress)
+                    HomeProgressBar(progress = progress, height = 5.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -535,55 +531,59 @@ fun MusicCard(
                             fontSize = 11.sp,
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
+                }
+
+                // 控制按钮
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(4.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         HomeCircleIconButton(
                             icon = HomeIcon.PREVIOUS.iconVector(),
                             contentDescription = "上一首",
-                            enabled = music.canSkipPrevious,
+                            enabled = music.hasMedia && music.canSkipPrevious,
                             onClick = actions::onSkipPrevious,
                         )
-                        Spacer(Modifier.width(16.dp))
+                        Spacer(Modifier.width(18.dp))
                         HomeCircleIconButton(
                             icon = if (music.isPlaying) HomeIcon.PAUSE.iconVector() else HomeIcon.PLAY.iconVector(),
                             contentDescription = if (music.isPlaying) "暂停" else "播放",
                             filled = true,
-                            enabled = music.canPlayPause,
+                            enabled = music.hasMedia && music.canPlayPause,
                             onClick = actions::onPlayPause,
                         )
-                        Spacer(Modifier.width(16.dp))
+                        Spacer(Modifier.width(18.dp))
                         HomeCircleIconButton(
                             icon = HomeIcon.NEXT.iconVector(),
                             contentDescription = "下一首",
-                            enabled = music.canSkipNext,
+                            enabled = music.hasMedia && music.canSkipNext,
                             onClick = actions::onSkipNext,
                         )
-                        if (music.volumePercent >= 0) {
-                            Spacer(Modifier.width(28.dp))
-                            Icon(
-                                imageVector = HomeIcon.VOLUME.iconVector(),
-                                contentDescription = null,
-                                tint = colors.textTertiary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(26.dp))
+                        HomeCircleIconButton(
+                            icon = HomeIcon.VOLUME.iconVector(),
+                            contentDescription = if (volumeExpanded) "收起音量" else "音量",
+                            enabled = music.hasMedia && music.volumePercent >= 0,
+                            onClick = { volumeExpanded = !volumeExpanded },
+                        )
+                        if (volumeExpanded && music.hasMedia && music.volumePercent >= 0) {
+                            Spacer(Modifier.width(12.dp))
                             HomeVolumeSlider(
                                 progress = music.volumePercent / 100f,
-                                modifier = Modifier.width(112.dp),
+                                modifier = Modifier.width(110.dp),
                                 onProgressChange = { actions.onVolumeChange((it * 100).toInt()) },
                             )
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
                 }
             }
             Box(
                 modifier = Modifier
-                    .size(172.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .size(196.dp)
+                    .clip(RoundedCornerShape(22.dp))
                     .background(
                         Brush.linearGradient(
                             listOf(colors.mediaArtStart, colors.mediaArtEnd),
@@ -595,7 +595,7 @@ fun MusicCard(
                     imageVector = HomeIcon.MUSIC.iconVector(),
                     contentDescription = null,
                     tint = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier.size(84.dp),
+                    modifier = Modifier.size(92.dp),
                 )
             }
         }
