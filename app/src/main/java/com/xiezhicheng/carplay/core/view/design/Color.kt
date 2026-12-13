@@ -31,6 +31,8 @@ data class CarPlayGeelyColors(
     val mediaArtEnd: Color,
     val shadow: Color,
     val cardBorder: Color,
+    val glowTop: Color,
+    val glowBottom: Color,
 )
 
 val LightHomeColors = CarPlayGeelyColors(
@@ -53,6 +55,8 @@ val LightHomeColors = CarPlayGeelyColors(
     mediaArtEnd = Color(0xFF3F7DF0),
     shadow = Color(0x1A0B1B33),
     cardBorder = Color(0x0F16203A),
+    glowTop = Color(0xFFE4EDFB),
+    glowBottom = Color(0xFFD6E5FA),
 )
 
 val DarkHomeColors = CarPlayGeelyColors(
@@ -75,6 +79,8 @@ val DarkHomeColors = CarPlayGeelyColors(
     mediaArtEnd = Color(0xFF24428F),
     shadow = Color(0x66000000),
     cardBorder = Color(0x14FFFFFF),
+    glowTop = Color(0xFF0D1729),
+    glowBottom = Color(0xFF16305A),
 )
 
 val LocalCarPlayGeelyColors = staticCompositionLocalOf { LightHomeColors }

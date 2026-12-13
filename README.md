@@ -449,11 +449,12 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 ### 架构/其它
 
 - [ ] `AndroidSystemSource` / `CarPlayProtocolSource` / `VehicleBridgeSource` 是否收拢到 `core/system/`（当前以 `core/data/system/` 为准）。
-- [ ] `HomeActivity` 媒体信息联调页在 `feature/home` 落地时替换。### 首页布局（顶部信息进卡 + 等高卡片）
+- [ ] `HomeActivity` 媒体信息联调页在 `feature/home` 落地时替换。### 首页布局（顶部信息进卡 + 等高卡片 + 渐变底）
 
 - 车机顶部系统状态栏可见，因此首页不再单独画时间栏：时间、日期、位置、天气、主题开关放进「车辆信息」卡片的头部。
-- 车辆卡按内容高度；CarPlay 卡与音乐卡各占剩余高度的一半（`Modifier.weight(1f)` + `HomeCard(fillHeight = true)`），两卡始终等高，无数据时也保留高度并内部居中/拉伸。
-- 页面不再滚动：`safeDrawingPadding()` 保证状态栏/导航栏区域不被遮挡，卡片间距 16dp，整页 30dp/16dp 内边距。
+- 背景用代码绘制（`drawBehind`）：竖向渐变 + 右上一个蓝色光晕 + 左下弱光晕，不依赖图片。
+- 车辆卡按内容高度；CarPlay 卡与音乐卡各占剩余高度的一半（`Modifier.weight(1f)` + `HomeCard(fillHeight = true)`），两卡始终等高，无数据时也保留高度。
+- 页面不滚动：`safeDrawingPadding()` 保证状态栏/导航栏区域不被遮挡；页面内边距 22dp/10dp，卡片间距 10dp，卡内边距 20dp/12dp。
 - debug 包默认注入演示数据便于联调；`adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez demo false` 可关闭演示数据。
 
 

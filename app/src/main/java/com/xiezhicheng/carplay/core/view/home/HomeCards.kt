@@ -59,7 +59,7 @@ fun HomeStatusBar(
         Text(
             text = status.timeText,
             color = colors.textPrimary,
-            fontSize = 34.sp,
+            fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.width(14.dp))
@@ -134,10 +134,14 @@ fun VehicleOverviewCard(
     modifier: Modifier = Modifier,
     fillHeight: Boolean = false,
 ) {
-    HomeCard(modifier = modifier, fillHeight = fillHeight) {
+    HomeCard(
+        modifier = modifier,
+        fillHeight = fillHeight,
+        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+    ) {
         Column(
             modifier = if (fillHeight) Modifier.fillMaxHeight() else Modifier,
-            verticalArrangement = if (fillHeight) Arrangement.SpaceEvenly else Arrangement.spacedBy(16.dp),
+            verticalArrangement = if (fillHeight) Arrangement.SpaceEvenly else Arrangement.spacedBy(12.dp),
         ) {
             HomeStatusBar(status = status, onToggleTheme = onToggleTheme)
             overview.stats.chunked(3).forEach { row ->
@@ -146,7 +150,7 @@ fun VehicleOverviewCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEach { stat ->
-                        VehicleStatCell(stat = stat, modifier = Modifier.weight(1f).height(84.dp))
+                        VehicleStatCell(stat = stat, modifier = Modifier.weight(1f).height(68.dp))
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -446,7 +450,7 @@ fun MusicCard(
                 Text(
                     text = music.title.ifBlank { "暂无媒体" },
                     color = colors.textPrimary,
-                    fontSize = 26.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

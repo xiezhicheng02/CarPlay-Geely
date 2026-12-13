@@ -1,16 +1,17 @@
 package com.xiezhicheng.carplay.core.view.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.xiezhicheng.carplay.core.model.ThemeMode
@@ -34,15 +35,39 @@ fun HomeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.background)
+            .drawBehind {
+                drawRect(
+                    Brush.verticalGradient(
+                        listOf(colors.glowTop, colors.background, colors.glowBottom),
+                    ),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(colors.accent.copy(alpha = 0.18f), Color.Transparent),
+                        center = Offset(size.width * 0.88f, size.height * 0.10f),
+                        radius = size.minDimension * 0.9f,
+                    ),
+                    radius = size.minDimension * 0.9f,
+                    center = Offset(size.width * 0.88f, size.height * 0.10f),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(colors.accent.copy(alpha = 0.10f), Color.Transparent),
+                        center = Offset(size.width * 0.10f, size.height * 0.92f),
+                        radius = size.minDimension * 0.8f,
+                    ),
+                    radius = size.minDimension * 0.8f,
+                    center = Offset(size.width * 0.10f, size.height * 0.92f),
+                )
+            }
             .safeDrawingPadding()
-            .padding(horizontal = 30.dp, vertical = 16.dp),
+            .padding(horizontal = 22.dp, vertical = 10.dp),
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             VehicleOverviewCard(
                 status = state.status,
