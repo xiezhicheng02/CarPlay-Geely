@@ -470,6 +470,8 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 - 车辆卡按内容高度；CarPlay 卡与音乐卡各占剩余高度的一半（`Modifier.weight(1f)` + `HomeCard(fillHeight = true)`），两卡始终等高，无数据时也保留高度。
 - 页面不滚动：`safeDrawingPadding()` 保证状态栏/导航栏区域不被遮挡；页面内边距 22dp/10dp，卡片间距 10dp，卡内边距 20dp/12dp。
 - 歌词行来自 `BluetoothMediaInfo.lyrics`（部分车机播放器提供，缺失则不显示），演示数据带两行示例。
+- 封面与音量：封面从 `MediaMetadata` 的 `ALBUM_ART`/`ART`/`DISPLAY_ICON` 取图并压缩为 PNG 字节（`artworkBytes`），卡片用 `BitmapFactory` 解码显示、无图回退渐变音符；音量拖动调用 `AudioManager.setStreamVolume(STREAM_MUSIC, …)`，需要清单声明 `android.permission.MODIFY_AUDIO_SETTINGS`。
+- 歌词来源限制：`MediaSession` 不标准提供歌词（多数播放器放在私有通道或通知大文本），当前无可靠来源时隐藏歌词区；接入 QQ/网易开放平台歌词接口需要账号与鉴权。
 - debug 包默认注入演示数据便于联调；`adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez demo false` 可关闭演示数据。
 
 

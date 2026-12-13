@@ -55,7 +55,11 @@ data class BluetoothMediaInfo(
     /** 是否可拖动进度 */
     val canSeek: Boolean = false,
     /** 可选歌词行（部分车机播放器会给出，可能为空） */
-    val lyrics: List<String> = emptyList()
+    val lyrics: List<String> = emptyList(),
+    /** 专辑封面 PNG 字节（MediaSession 提供时才有），相等性用 artworkHash 判断 */
+    val artworkBytes: ByteArray? = null,
+    /** artworkBytes 的内容哈希；0 表示无封面 */
+    val artworkHash: Int = 0,
 ) {
     companion object {
         val Empty = BluetoothMediaInfo()

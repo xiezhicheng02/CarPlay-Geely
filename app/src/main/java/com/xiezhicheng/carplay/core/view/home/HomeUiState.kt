@@ -87,6 +87,8 @@ data class MusicUi(
     val canSkipNext: Boolean = false,
     val canSkipPrevious: Boolean = false,
     val canSeek: Boolean = false,
+    /** 专辑封面 PNG 字节（MediaSession 有封面时） */
+    val artwork: ByteArray? = null,
     val mediaAccessGranted: Boolean = true,
     val lyrics: List<String> = emptyList(),
 )

@@ -261,6 +261,7 @@ object HomeUiMapper {
                 canSeek = bluetoothMedia.canSeek,
                 mediaAccessGranted = true,
                 lyrics = bluetoothMedia.lyrics,
+                artwork = bluetoothMedia.artworkBytes,
             )
         }
 

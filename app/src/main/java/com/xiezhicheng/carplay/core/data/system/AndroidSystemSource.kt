@@ -413,6 +413,7 @@ class AndroidSystemSource(
         val positionMs = playback?.position?.takeIf { it >= 0L } ?: -1L
         val speed = playback?.playbackSpeed?.takeIf { it > 0f } ?: 1f
         val volume = currentMediaVolumePercent()
+        val artworkBytes = readArtwork(metadata)
         val actions = playback?.actions ?: 0L
         val canPlayPause = actions and (
             PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE
@@ -439,6 +440,8 @@ class AndroidSystemSource(
                     canSkipNext = canSkipNext,
                     canSkipPrevious = canSkipPrevious,
                     canSeek = canSeek,
+                    artworkBytes = if (artworkBytes != null) artworkBytes else old.bluetoothMediaInfo.artworkBytes,
+                    artworkHash = artworkBytes?.contentHashCode() ?: 0,
                 )
             )
         }
@@ -446,6 +449,17 @@ class AndroidSystemSource(
 
     private fun mediaListenerComponent(): ComponentName =
         ComponentName(app, MediaNotificationListenerService::class.java)
+
+    /** 读取封面（优先级：ALBUM_ART > ART > DISPLAY_ICON），压缩为 PNG 字节。 */
+    private fun readArtwork(metadata: MediaMetadata): ByteArray? = runCatching {
+        val bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: return null
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        out.toByteArray()
+    }.getOrNull()
 
     private fun currentMediaVolumePercent(): Int {
         val audio = app.getSystemService(AudioManager::class.java) ?: return -1
