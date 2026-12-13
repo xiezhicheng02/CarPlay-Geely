@@ -17,7 +17,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.xiezhicheng.carplay.core.data.system.CarSystemRepository
 import com.xiezhicheng.carplay.core.view.design.CarPlayGeelyTheme
 import com.xiezhicheng.carplay.core.view.home.HomeActions
 import com.xiezhicheng.carplay.core.view.home.HomeScreen
@@ -35,15 +34,19 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
     private val mediaAccessFlow = MutableStateFlow(false)
 
-    private lateinit var carSystem: CarSystemRepository
 
     private val locationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
+    private val container: AppContainer
+        get() = (application as CarPlayGeelyApp).container
+
+    private val carSystem get() = container.carSystem
+
     private val viewModel: HomeViewModel by viewModels {
         HomeViewModelFactory(
             carSystemFlow = carSystem.carSystemInfo,
-            settingsRepository = RepositoryProvider.settings,
+            settingsRepository = container.settings,
             actions = this,
             mediaAccessFlow = mediaAccessFlow,
         )
@@ -56,7 +59,6 @@ class HomeActivity : ComponentActivity(), HomeActions {
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         com.xiezhicheng.carplay.core.data.demo.DemoCarData.enabled =
             intent?.getBooleanExtra("demo", debuggable) ?: debuggable
-        carSystem = RepositoryProvider.carSystem
         mediaAccessFlow.value = carSystem.hasMediaSessionAccess()
         requestLocationPermissionIfNeeded()
 

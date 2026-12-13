@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
  * - [AndroidSystemSource]：显示、定位/天气、蓝牙媒体、媒体会话
  * - [VehicleBridgeSource]：车辆数据（车桥 FX11）
  *
- * 只在 App 进程内存在一份（见 `RepositoryProvider`）；所有实时数据仅内存持有，不持久化。
+ * 只在 App 进程内存在一份（见 `AppContainer`）；所有实时数据仅内存持有，不持久化。
  */
 class CarSystemRepository(context: Context) {
 

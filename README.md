@@ -51,10 +51,10 @@ CarPlayGeely/
 │       ├── AndroidManifest.xml
 │       ├── java/com/xiezhicheng/carplay/
 │       │   ├── app/                        装配层
-│       │   │   ├── CarPlayGeelyApp.kt      Application：只负责调用 RepositoryProvider.init
+│       │   │   ├── CarPlayGeelyApp.kt      Application：创建 AppContainer（设置/车机仓库）
 │       │   │   ├── HomeActivity.kt         唯一 Activity（launcher），装配 ViewModel/主题并实现 HomeActions
-│       │   │   └── RepositoryProvider.kt   Settings/SettingsRepository/CarSystemRepository 单例装配
-│       │   │   └── RepositoryProvider.kt   全项目唯一装配点，持有 SettingsRepository
+│       │   │   └── AppContainer.kt           应用级容器：装配 Settings/CarSystem 仓库
+│       │   │   └── AppContainer.kt          应用级容器，持有 Settings/CarSystem 仓库
 │       │   │
 │       │   ├── core/
 │       │   │   ├── model/                  纯 Kotlin 数据模型（零 Android 依赖）
@@ -96,7 +96,7 @@ CarPlayGeely/
 
 | 模块 | 类型 | 职责 | 依赖 |
 |---|---|---|---|
-| `:app` | Android application | 应用壳：Application / Activity / Compose / RepositoryProvider，后续 `feature/*` 页面。applicationId `com.xiezhicheng.carplay`。 | `:vehicle-api` + Compose / DataStore |
+| `:app` | Android application | 应用壳：Application / Activity / Compose / AppContainer，后续 `feature/*` 页面。applicationId `com.xiezhicheng.carplay`。 | `:vehicle-api` + Compose / DataStore |
 | `:vehicle-api` | Android library（contracts-only） | 车辆桥公开契约：AIDL `com.geely.desktop.vehicle.properties`（`IVehicleProperties` / `IVehicleSteeringCallback`）、`VehicleBridgeClient`（绑定服务、status / presets / readProperties / saveProfile / scanReport）、profile DTO（`VehicleField`、`VehiclePropertyBinding`、`VehiclePropertyProfile`、`VehiclePropertyProfiles`、`ReportPropertyImporter`），以及 `VehicleSteeringClient` / `VehicleProjectionClient` / `VehicleAudioOutputMode`。**不放厂商地址表与实现**。 | `androidx-core-ktx` |
 | `:vehicle-bridge` | Android application（独立安装） | 车桥实现 APK `com.geely.desktop.vehicle.bridge`：内部持有 ECARX / OneOS / VHAL 读取细节；AIDL 服务 `VehiclePropertiesService`、属性读取（adapt_api / ecarx_service / gd_vehicle_bridge）、4 套车型 profile JSON（博越 L FX11 / G636、星越 L KX11、银河 L6）、方向盘按键桥、仪表投屏租约、开机与授权辅助接收器。targetSdk 30（对齐 Android 11 车机）。 | `:vehicle-api` |
 
@@ -125,7 +125,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
         ┌──────────────────────────────┐
         │ app（装配）                   │
         │  Application / Activity /     │
-        │  RepositoryProvider           │
+        │  AppContainer                 │
         └──────────────┬───────────────┘
                        │ 只能向下
         ┌──────────────▼───────────────┐
@@ -179,9 +179,9 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 | 内容 | 说明 |
 |---|---|
-| `CarPlayGeelyApp` | `Application.onCreate` 里调用 `RepositoryProvider.init(this)`，只跑一次 |
+| `CarPlayGeelyApp` | `Application.onCreate` 里创建 `AppContainer`，只跑一次 |
 | `HomeActivity` | 唯一 launcher Activity，`enableEdgeToEdge()` + `setContent { CarPlayGeelyTheme { ... } }` |
-| `RepositoryProvider` | 全项目唯一的依赖装配点；`settings` 未初始化会直接抛错 |
+| `AppContainer` | 应用级依赖容器：持有 `SettingsRepository`（启动即预热 DataStore）与 `CarSystemRepository` |
 
 约定：将来新增 Activity 一律放 `app/`；`setContent` 里只做"主题 + 根导航"，不写界面细节。
 
