@@ -86,17 +86,21 @@ fun HomeGhostButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = HomeTheme.colors
+    val height = if (compact) 32.dp else 38.dp
+    val shape = RoundedCornerShape(height / 2)
     Surface(
-        modifier = modifier.height(38.dp).clip(RoundedCornerShape(19.dp)).clickable(enabled = enabled, onClick = onClick),
-        color = colors.surfaceMuted,
-        shape = RoundedCornerShape(19.dp),
-        border = BorderStroke(1.dp, colors.divider),
+        modifier = modifier.height(height).clip(shape).clickable(enabled = enabled, onClick = onClick),
+        color = if (compact) colors.surfaceElevated else colors.surfaceMuted,
+        shape = shape,
+        border = if (compact) null else BorderStroke(1.dp, colors.divider),
+        shadowElevation = if (compact) 1.dp else 0.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 12.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
@@ -104,11 +108,15 @@ fun HomeGhostButton(
                     imageVector = icon,
                     contentDescription = null,
                     tint = colors.textSecondary,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(if (compact) 14.dp else 16.dp),
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(if (compact) 5.dp else 6.dp))
             }
-            Text(text = text, color = colors.textSecondary, fontSize = 13.sp)
+            Text(
+                text = text,
+                color = colors.textSecondary,
+                fontSize = if (compact) 12.sp else 13.sp,
+            )
         }
     }
 }

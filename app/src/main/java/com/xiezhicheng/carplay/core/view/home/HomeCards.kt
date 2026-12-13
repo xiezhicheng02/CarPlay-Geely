@@ -324,7 +324,7 @@ fun CarPlayCard(
             }
             HomeGhostButton(text = "设置", icon = HomeIcon.SETTINGS.iconVector(), onClick = onOpenSettings)
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -442,7 +442,7 @@ private fun IdleConnectPanel(
     val colors = HomeTheme.colors
     Column(
         modifier = if (stretch) modifier.fillMaxHeight() else modifier,
-        verticalArrangement = if (stretch) Arrangement.SpaceBetween else Arrangement.Top,
+        verticalArrangement = Arrangement.Top,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
