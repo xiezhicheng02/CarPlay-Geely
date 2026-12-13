@@ -1,9 +1,11 @@
-package com.xiezhicheng.carplay.core.view.home
+package com.xiezhicheng.carplay.core.vm.home
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.xiezhicheng.carplay.core.data.store.SettingsRepository
+import com.xiezhicheng.carplay.core.view.home.HomeActions
+import com.xiezhicheng.carplay.core.view.home.HomeUiMapper
+import com.xiezhicheng.carplay.core.view.home.HomeUiState
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
 import kotlinx.coroutines.delay
@@ -65,25 +67,5 @@ class HomeViewModel(
             val next = if (currentlyDark) ThemeMode.LIGHT else ThemeMode.DARK
             settingsRepository.saveSettingInfo(current.copy(themeMode = next))
         }
-    }
-}
-
-class HomeViewModelFactory(
-    private val carSystemFlow: StateFlow<CarSystemInfo>,
-    private val settingsRepository: SettingsRepository,
-    private val actions: HomeActions,
-    private val mediaAccessFlow: StateFlow<Boolean>,
-) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        require(modelClass.isAssignableFrom(HomeViewModel::class.java)) {
-            "Unknown ViewModel class: ${modelClass.name}"
-        }
-        return HomeViewModel(
-            carSystemFlow = carSystemFlow,
-            settingsRepository = settingsRepository,
-            actions = actions,
-            mediaAccessFlow = mediaAccessFlow,
-        ) as T
     }
 }

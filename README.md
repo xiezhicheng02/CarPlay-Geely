@@ -11,7 +11,7 @@
 | 项 | 状态 |
 |---|---|
 | 工程状态 | 可编译：`:app:assembleDebug`、`:vehicle-api:assembleDebug`、`:vehicle-bridge:assembleDebug`、`:app:lintDebug` 通过 |
-| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡） |
+| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡）、`core/vm/home` 首页 ViewModel |
 | 未开始 | `feature/*` 各屏、`navigation`、设计系统组件与品牌色、协议栈接入 |
 
 首页已按设计稿实现（`core/view/home`）：顶部时间/日期/主题切换、车辆信息 6 项、CarPlay 连接卡（导航同步预览 + 未连接/已连接两套面板）、媒体卡；数据全部来自真实数据源，缺失显示 `--`，已连接面板为后续设计图预留。亮/暗效果见 `docs/screenshots/home-light.png`、`docs/screenshots/home-dark.png`。
@@ -125,6 +125,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
         └──────────────┬───────────────┘
                        │ 只能向下
         ┌──────────────▼───────────────┐
+        │ core/vm（ViewModel）          │
         │ core/view/design（视觉）      │
         │ core/data/store（持久化）     │
         │ core/data/system（系统数据源）│
@@ -145,7 +146,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 1. `core/model` **不 import 任何 Android 类**（`android.*`、`androidx.*`、`R`）。
 2. `core/data/store` **只依赖 `core/model` + DataStore**，不碰 `R`、`core/view`、`core/data/system`、`feature`。
-3. `core/view/design` **不依赖 `core/data/*`、不依赖业务**；`core/view/home` **只读 UI 状态**（数据由 Activity 注入 Flow），`core/data/system` **不依赖 UI/持久化**。
+3. `core/view/design` **不依赖 `core/data/*`、不依赖业务**；`core/view/home` **只读 UI 状态**（数据由 Activity 注入 Flow），`core/data/system` **不依赖 UI/持久化**。ViewModel 统一按屏放在 `core/vm/<屏>/`，**不写进 Activity**，Activity 只负责装配与实现 Actions。
 
 `app` 只做三件事：启动装配、承载 Compose、持有单例。业务逻辑、系统调用、数据读写都不能写在 `app` 里。
 
@@ -160,7 +161,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | `core/data/store` | 需要跨重启记住的用户偏好 | `core/model`、DataStore | `R`、UI、`core/data/system` |
 | `core/data/system` | 系统/协议/车辆数据的采集与回流 | Android SDK、`core/model` | `core/data/store`、UI |
 | `core/view/design` | 颜色/字体/主题/通用组件 | Compose、Material3 | 数据层、业务概念 |
-| `core/view/home` | 首页状态 + 首页 UI | `core/model`、`core/view/design`、Compose、Lifecycle | `core/data/*`（由 Activity 注入 Flow）、协议实现 |
+| `core/view/home` | 首页状态/文案/映射 + 首页 UI | `core/model`、`core/view/design`、Compose | `core/data/*`（由 Activity 注入 Flow）、协议实现 |
+| `core/vm/<屏>` | 一屏的 ViewModel：聚合 Flow、动作、生命周期 | `core/model`、`core/view/<屏>`（UiState/Actions）、`core/data/*`、Lifecycle | Compose UI、`R`、Android UI 类 |
 | `feature/<x>`（待建） | 一屏的完整实现（Screen + ViewModel + UiState） | 上面全部 + 自己 | 被别的 feature 直接引用 |
 | `:vehicle-api` | 车辆桥公开契约：AIDL、`VehicleBridgeClient`、profile DTO | 仅 androidx-core-ktx | 厂商地址表、UI、`:app` |
 | `:vehicle-bridge` | 车桥实现 APK：ECARX/OneOS 读取、按键、投屏租约、车型 profile | `:vehicle-api` | `:app`、Compose |
@@ -258,18 +260,23 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 验证命令：`:app:testDebugUnitTest --tests com.xiezhicheng.carplay.core.data.system.VehicleStateMapperTest`；实车检查见文末清单。
 
-### `core/view/home/` —— 首页（状态 + UI）
+### `core/view/home/` —— 首页（状态/文案/映射 + UI）
 
 | 文件 | 职责 |
 | --- | --- |
 | `HomeUiState.kt` | 页面只读状态：`StatusUi` / `VehicleOverviewUi` / `CarPlayCardUi` / `NavSyncUi` / `MusicUi` |
 | `HomeTexts.kt` | 纯格式化（时间/日期/里程/空调/灯光/连接类型/时长），无 Android 依赖 |
 | `HomeUiMapper.kt` | `CarSystemInfo + SettingInfo -> HomeUiState`；真实数据优先、缺失输出 `--`，可 JVM 单测 |
-| `HomeViewModel.kt` | `combine` 三路 Flow + 每秒 ticker，`stateIn(WhileSubscribed(5s))`；`toggleTheme()` 写回 DataStore |
 | `HomeActions.kt` | 交互接口（连接/设置/媒体控制/授权/电话/Siri），Activity 实现，Compose 只调用 |
 | `HomeScreen.kt` | 页面骨架 + 亮/暗 Preview，负责布局与滚动，不持业务状态 |
 | `HomeCards.kt` | 顶部状态、车辆概览、CarPlay 卡（未连接/已连接面板）、媒体卡等组合组件 |
-| `HomeViewModelFactory` | 注入 `CarSystemRepository` 的 Flow、`SettingsRepository`、Actions、媒体授权 Flow |
+
+### `core/vm/home/` —— 首页 ViewModel
+
+| 文件 | 职责 |
+| --- | --- |
+| `HomeViewModel.kt` | `combine` 三路 Flow + 每秒 ticker，`stateIn(WhileSubscribed(5s))`；`toggleTheme()` 写回 DataStore |
+| `HomeViewModelFactory.kt` | 注入 `CarSystemRepository` 的 Flow、`SettingsRepository`、Actions、媒体授权 Flow |
 
 ### `core/view/design/` —— 设计系统
 

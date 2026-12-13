@@ -16,8 +16,8 @@ import com.xiezhicheng.carplay.core.data.system.CarSystemRepository
 import com.xiezhicheng.carplay.core.view.design.CarPlayGeelyTheme
 import com.xiezhicheng.carplay.core.view.home.HomeActions
 import com.xiezhicheng.carplay.core.view.home.HomeScreen
-import com.xiezhicheng.carplay.core.view.home.HomeViewModel
-import com.xiezhicheng.carplay.core.view.home.HomeViewModelFactory
+import com.xiezhicheng.carplay.core.vm.home.HomeViewModel
+import com.xiezhicheng.carplay.core.vm.home.HomeViewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
