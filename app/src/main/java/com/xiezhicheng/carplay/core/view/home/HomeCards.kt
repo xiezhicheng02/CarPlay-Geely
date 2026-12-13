@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.xiezhicheng.carplay.core.model.ThemeMode
 import com.xiezhicheng.carplay.core.view.design.HomeIcon
 import com.xiezhicheng.carplay.core.view.design.HomeTheme
+import kotlinx.coroutines.delay
 import com.xiezhicheng.carplay.core.view.design.components.DotStatusBadge
 import com.xiezhicheng.carplay.core.view.design.components.HomeCard
 import com.xiezhicheng.carplay.core.view.design.components.HomeCircleIconButton
@@ -78,11 +80,9 @@ fun HomeStatusBar(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = status.timeText,
+        BlinkingClockText(
+            timeText = status.timeText,
             color = colors.textPrimary,
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.width(14.dp))
         Text(
@@ -152,6 +152,41 @@ private fun ThemePill(themeMode: ThemeMode, onToggleTheme: () -> Unit) {
 
 /** 车辆概览：顶部时间/日期/位置/天气 + 6 个指标（两行三列）。 */
 @Composable
+private fun BlinkingClockText(
+    timeText: String,
+    color: androidx.compose.ui.graphics.Color,
+    fontSize: androidx.compose.ui.unit.TextUnit = 32.sp,
+) {
+    val parts = timeText.split(":")
+    var colonVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            colonVisible = !colonVisible
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        parts.forEachIndexed { index, part ->
+            if (index > 0) {
+                Text(
+                    text = ":",
+                    color = color,
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.alpha(if (colonVisible) 1f else 0.25f),
+                )
+            }
+            Text(
+                text = part,
+                color = color,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
 fun VehicleOverviewCard(
     status: StatusUi,
     overview: VehicleOverviewUi,
@@ -163,11 +198,11 @@ fun VehicleOverviewCard(
     HomeCard(
         modifier = modifier,
         fillHeight = fillHeight,
-        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 12.dp),
     ) {
         Column(
             modifier = if (fillHeight) Modifier.fillMaxHeight() else Modifier,
-            verticalArrangement = if (fillHeight) Arrangement.SpaceEvenly else Arrangement.spacedBy(12.dp),
+            verticalArrangement = if (fillHeight) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
         ) {
             HomeStatusBar(status = status, onToggleTheme = onToggleTheme)
             // 默认一屏展示三列信息（每列两项），更多内容左右翻页。
@@ -175,23 +210,23 @@ fun VehicleOverviewCard(
             val pagerState = rememberPagerState(pageCount = { pages.size })
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(158.dp),
+                        .height(148.dp),
                 ) { page ->
                     val chunk = pages[page]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         repeat(3) { column ->
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 val first = chunk.getOrNull(column * 2)
                                 val second = chunk.getOrNull(column * 2 + 1)
@@ -200,20 +235,20 @@ fun VehicleOverviewCard(
                                         stat = first,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(74.dp),
+                                            .height(68.dp),
                                     )
                                 } else {
-                                    Spacer(Modifier.fillMaxWidth().height(74.dp))
+                                    Spacer(Modifier.fillMaxWidth().height(68.dp))
                                 }
                                 if (second != null) {
                                     VehicleStatCell(
                                         stat = second,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(74.dp),
+                                            .height(68.dp),
                                     )
                                 } else {
-                                    Spacer(Modifier.fillMaxWidth().height(74.dp))
+                                    Spacer(Modifier.fillMaxWidth().height(68.dp))
                                 }
                             }
                         }

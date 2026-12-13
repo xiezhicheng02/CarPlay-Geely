@@ -37,20 +37,20 @@ fun StatItem(
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(44.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.surfaceMuted),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(24.dp))
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column {
-            Text(text = label, color = colors.textSecondary, fontSize = 12.sp, maxLines = 1)
+            Text(text = label, color = colors.textSecondary, fontSize = 14.sp, maxLines = 1)
             Text(
                 text = value,
                 color = colors.textPrimary,
-                fontSize = 20.sp,
+                fontSize = 22.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -58,7 +58,7 @@ fun StatItem(
             Text(
                 text = caption,
                 color = colors.textTertiary,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
