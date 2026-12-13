@@ -453,8 +453,11 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 - 车机顶部系统状态栏可见，因此首页不再单独画时间栏：时间、日期、位置、天气、主题开关放进「车辆信息」卡片的头部。
 - 背景用代码绘制（`drawBehind`）：竖向渐变 + 右上一个蓝色光晕 + 左下弱光晕，不依赖图片。
+- 时间行与设计一致：`时间  星期日 · 12月13日   📍宁波 ☁多云 10℃   [白天/夜间]`，全部在同一行。
+- 音乐卡内容居中：标题/歌手/歌词行居中，进度条与时间左右对齐，播放控制与音量条整体居中（音量滑条固定 112dp）。
 - 车辆卡按内容高度；CarPlay 卡与音乐卡各占剩余高度的一半（`Modifier.weight(1f)` + `HomeCard(fillHeight = true)`），两卡始终等高，无数据时也保留高度。
 - 页面不滚动：`safeDrawingPadding()` 保证状态栏/导航栏区域不被遮挡；页面内边距 22dp/10dp，卡片间距 10dp，卡内边距 20dp/12dp。
+- 歌词行来自 `BluetoothMediaInfo.lyrics`（部分车机播放器提供，缺失则不显示），演示数据带两行示例。
 - debug 包默认注入演示数据便于联调；`adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez demo false` 可关闭演示数据。
 
 

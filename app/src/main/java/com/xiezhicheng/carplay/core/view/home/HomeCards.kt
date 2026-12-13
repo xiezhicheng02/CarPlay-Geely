@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,11 +64,14 @@ fun HomeStatusBar(
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.width(14.dp))
-        Column {
-            Text(text = status.dateText, color = colors.textSecondary, fontSize = 14.sp)
-            Spacer(Modifier.height(2.dp))
-            Text(text = status.weekdayText, color = colors.textTertiary, fontSize = 12.sp)
-        }
+        Text(
+            text = listOf(status.weekdayText, status.dateText)
+                .filter { it.isNotBlank() }
+                .joinToString(" · "),
+            color = colors.textSecondary,
+            fontSize = 14.sp,
+            maxLines = 1,
+        )
         Spacer(Modifier.weight(1f))
         if (status.cityText.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -446,7 +450,11 @@ fun MusicCard(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Text(
                     text = music.title.ifBlank { "暂无媒体" },
                     color = colors.textPrimary,
@@ -454,6 +462,8 @@ fun MusicCard(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (music.artist.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -465,9 +475,25 @@ fun MusicCard(
                         fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Spacer(Modifier.height(10.dp))
+                if (music.lyrics.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    music.lyrics.take(2).forEach { line ->
+                        Text(
+                            text = line,
+                            color = colors.textTertiary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
                 if (!music.hasMedia) {
                     Text(
                         text = if (!music.mediaAccessGranted) {
@@ -477,6 +503,8 @@ fun MusicCard(
                         },
                         color = colors.textTertiary,
                         fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     if (!music.mediaAccessGranted) {
                         Spacer(Modifier.height(12.dp))
@@ -486,13 +514,15 @@ fun MusicCard(
                             onClick = actions::onOpenMediaAccessSettings,
                         )
                     }
-                    Spacer(Modifier.weight(1f))
                 } else {
                     val progress = if (music.positionMs >= 0 && music.durationMs > 0) {
                         music.positionMs.toFloat() / music.durationMs
                     } else 0f
                     HomeProgressBar(progress = progress)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             text = HomeTexts.mediaDuration(music.positionMs.coerceAtLeast(0)),
                             color = colors.textTertiary,
@@ -505,10 +535,11 @@ fun MusicCard(
                             fontSize = 11.sp,
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        horizontalArrangement = Arrangement.Center,
                     ) {
                         HomeCircleIconButton(
                             icon = HomeIcon.PREVIOUS.iconVector(),
@@ -516,6 +547,7 @@ fun MusicCard(
                             enabled = music.canSkipPrevious,
                             onClick = actions::onSkipPrevious,
                         )
+                        Spacer(Modifier.width(16.dp))
                         HomeCircleIconButton(
                             icon = if (music.isPlaying) HomeIcon.PAUSE.iconVector() else HomeIcon.PLAY.iconVector(),
                             contentDescription = if (music.isPlaying) "暂停" else "播放",
@@ -523,6 +555,7 @@ fun MusicCard(
                             enabled = music.canPlayPause,
                             onClick = actions::onPlayPause,
                         )
+                        Spacer(Modifier.width(16.dp))
                         HomeCircleIconButton(
                             icon = HomeIcon.NEXT.iconVector(),
                             contentDescription = "下一首",
@@ -530,17 +563,17 @@ fun MusicCard(
                             onClick = actions::onSkipNext,
                         )
                         if (music.volumePercent >= 0) {
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(28.dp))
                             Icon(
                                 imageVector = HomeIcon.VOLUME.iconVector(),
                                 contentDescription = null,
                                 tint = colors.textTertiary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(10.dp))
                             HomeVolumeSlider(
                                 progress = music.volumePercent / 100f,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.width(112.dp),
                                 onProgressChange = { actions.onVolumeChange((it * 100).toInt()) },
                             )
                         }

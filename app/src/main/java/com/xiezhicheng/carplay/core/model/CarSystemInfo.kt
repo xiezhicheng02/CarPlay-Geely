@@ -44,7 +44,9 @@ data class BluetoothMediaInfo(
     /** 车机媒体音量 0..100；-1 未知 */
     val volumePercent: Int = -1,
     /** 媒体控制器是否可暂停/继续（决定播放按钮可用性） */
-    val canPlayPause: Boolean = false
+    val canPlayPause: Boolean = false,
+    /** 可选歌词行（部分车机播放器会给出，可能为空） */
+    val lyrics: List<String> = emptyList()
 ) {
     companion object {
         val Empty = BluetoothMediaInfo()

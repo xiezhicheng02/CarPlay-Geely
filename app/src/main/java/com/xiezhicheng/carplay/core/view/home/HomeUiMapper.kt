@@ -223,6 +223,7 @@ object HomeUiMapper {
                 canSkipPrevious = false,
                 canSeek = false,
                 mediaAccessGranted = true,
+                lyrics = bluetoothMedia.lyrics,
             )
         }
 

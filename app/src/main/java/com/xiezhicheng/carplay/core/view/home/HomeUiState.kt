@@ -88,4 +88,5 @@ data class MusicUi(
     val canSkipPrevious: Boolean = false,
     val canSeek: Boolean = false,
     val mediaAccessGranted: Boolean = true,
+    val lyrics: List<String> = emptyList(),
 )
