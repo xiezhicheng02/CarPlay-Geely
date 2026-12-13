@@ -139,7 +139,7 @@ fun VehicleOverviewCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEach { stat ->
-                        VehicleStatCell(stat = stat, modifier = Modifier.weight(1f))
+                        VehicleStatCell(stat = stat, modifier = Modifier.weight(1f).height(84.dp))
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }

@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
  * - 主题切换通过 [toggleTheme] 写回 DataStore，由 Activity 重建 Compose 主题。
  */
 class HomeViewModel(
-    private val carSystemFlow: StateFlow<CarSystemInfo>,
+    private val carSystemFlow: Flow<CarSystemInfo>,
     private val settingsRepository: SettingsRepository,
     val actions: HomeActions,
     private val mediaAccessFlow: StateFlow<Boolean>,

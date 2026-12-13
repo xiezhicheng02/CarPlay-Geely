@@ -5,10 +5,11 @@ import androidx.lifecycle.ViewModelProvider
 import com.xiezhicheng.carplay.core.data.store.SettingsRepository
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import com.xiezhicheng.carplay.core.view.home.HomeActions
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 class HomeViewModelFactory(
-    private val carSystemFlow: StateFlow<CarSystemInfo>,
+    private val carSystemFlow: Flow<CarSystemInfo>,
     private val settingsRepository: SettingsRepository,
     private val actions: HomeActions,
     private val mediaAccessFlow: StateFlow<Boolean>,

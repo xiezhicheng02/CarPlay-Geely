@@ -1,5 +1,6 @@
 package com.xiezhicheng.carplay.app
 
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -12,6 +13,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.xiezhicheng.carplay.core.data.demo.DemoCarData
 import com.xiezhicheng.carplay.core.data.system.CarSystemRepository
 import com.xiezhicheng.carplay.core.view.design.CarPlayGeelyTheme
 import com.xiezhicheng.carplay.core.view.home.HomeActions
@@ -19,6 +21,7 @@ import com.xiezhicheng.carplay.core.view.home.HomeScreen
 import com.xiezhicheng.carplay.core.vm.home.HomeViewModel
 import com.xiezhicheng.carplay.core.vm.home.HomeViewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 
 /**
  * 首页宿主：只做三件事——装配数据/ViewModel、驱动主题、实现 [HomeActions] 回调。
@@ -30,11 +33,17 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
     private val mediaAccessFlow = MutableStateFlow(false)
 
+    /** debug 包才注入设计联调用的模拟数据，release 始终显示真实值。 */
+    private val demoDataEnabled: Boolean
+        get() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
     private lateinit var carSystem: CarSystemRepository
 
     private val viewModel: HomeViewModel by viewModels {
         HomeViewModelFactory(
-            carSystemFlow = carSystem.carSystemInfo,
+            carSystemFlow = carSystem.carSystemInfo.map { info ->
+                if (demoDataEnabled) DemoCarData.merge(info) else info
+            },
             settingsRepository = RepositoryProvider.settings,
             actions = this,
             mediaAccessFlow = mediaAccessFlow,

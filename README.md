@@ -14,7 +14,9 @@
 | 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡）、`core/vm/home` 首页 ViewModel |
 | 未开始 | `feature/*` 各屏、`navigation`、设计系统组件与品牌色、协议栈接入 |
 
-首页已按设计稿实现（`core/view/home`）：顶部时间/日期/主题切换、车辆信息 6 项、CarPlay 连接卡（导航同步预览 + 未连接/已连接两套面板）、媒体卡；数据全部来自真实数据源，缺失显示 `--`，已连接面板为后续设计图预留。亮/暗效果见 `docs/screenshots/home-light.png`、`docs/screenshots/home-dark.png`。
+首页已按设计稿实现（`core/view/home`）：顶部时间/日期/主题切换、车辆信息 6 项、CarPlay 连接卡（导航同步预览 + 未连接/已连接两套面板）、媒体卡；数据全部来自真实数据源，缺失显示 `--`，已连接面板为后续设计图预留。三张卡片使用 `heightIn(min=…)` 固定最小高度（车辆卡 176dp / CarPlay 卡 330dp / 媒体卡 214dp，指标格 84dp），空数据时布局不塌陷。亮/暗效果见 `docs/screenshots/home-light.png`、`docs/screenshots/home-dark.png`。
+
+> 联调提示：debug 包会通过 `core/data/demo/DemoCarData` 把缺失的车辆/媒体字段补成样例值（真实字段优先），release 构建不注入；用于在没有车桥/媒体源时预览完整设计稿。
 
 ---
 

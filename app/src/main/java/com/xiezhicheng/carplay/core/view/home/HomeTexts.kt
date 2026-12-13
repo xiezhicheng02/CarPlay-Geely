@@ -105,8 +105,11 @@ object HomeTexts {
         WindowSummary.UNKNOWN -> "未知"
     }
 
-    fun windowCaption(summary: WindowSummary): String =
-        if (summary == WindowSummary.UNKNOWN) "暂未获取" else "四窗状态"
+    fun windowCaption(summary: WindowSummary): String = when (summary) {
+        WindowSummary.ALL_CLOSED -> "4 扇 · 天窗关闭"
+        WindowSummary.PARTIALLY_OPEN -> "部分车窗开启"
+        WindowSummary.UNKNOWN -> "暂未获取"
+    }
 
     fun lightState(state: LightState): String = when (state) {
         LightState.OFF -> "灯光关闭"
@@ -117,8 +120,14 @@ object HomeTexts {
         LightState.UNKNOWN -> "未知"
     }
 
-    fun lightCaption(state: LightState): String =
-        if (state == LightState.UNKNOWN) "暂未获取" else "灯光状态"
+    fun lightCaption(state: LightState): String = when (state) {
+        LightState.OFF -> "灯光已关闭"
+        LightState.PARKING_LIGHT -> "示宽灯"
+        LightState.LOW_BEAM -> "示宽灯 · 自动大灯"
+        LightState.HIGH_BEAM -> "远光灯 · 自动大灯"
+        LightState.AUTO_LOW_BEAM -> "自动大灯"
+        LightState.UNKNOWN -> "暂未获取"
+    }
 
     private fun formatThousands(value: Int): String =
         String.format(zh, "%,d", value)

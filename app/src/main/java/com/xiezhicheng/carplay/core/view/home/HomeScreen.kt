@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -42,8 +43,9 @@ fun HomeScreen(
             status = state.status,
             onToggleTheme = onToggleTheme,
         )
-        VehicleOverviewCard(overview = state.vehicle)
+        VehicleOverviewCard(overview = state.vehicle, modifier = Modifier.heightIn(min = 176.dp))
         CarPlayCard(
+            modifier = Modifier.heightIn(min = 330.dp),
             carPlay = state.carPlay,
             onOpenSettings = actions::onOpenSettings,
             onConnect = actions::onConnect,
@@ -51,7 +53,11 @@ fun HomeScreen(
             onCall = actions::onCall,
             onSiri = actions::onSiri,
         )
-        MusicCard(music = state.music, actions = actions)
+        MusicCard(
+            music = state.music,
+            actions = actions,
+            modifier = Modifier.heightIn(min = 214.dp),
+        )
     }
 }
 
