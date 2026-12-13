@@ -113,6 +113,6 @@ class HomeUiMapperTest {
         assertEquals("晴天", state.music.title)
         assertEquals(62, state.music.volumePercent)
         assertTrue(state.carPlay.wirelessReady)
-        assertEquals(6, state.vehicle.stats.size)
+        assertEquals(10, state.vehicle.stats.size)
     }
 }

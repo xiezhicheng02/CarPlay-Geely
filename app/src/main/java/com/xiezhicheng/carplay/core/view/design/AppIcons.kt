@@ -43,6 +43,38 @@ object AppIcons {
         )
     }
 
+    /** 车速（表盘） */
+    val Speed: ImageVector by lazy {
+        build(
+            "Speed",
+            "M12,4a8,8 0 1,0 0,16a8,8 0 0,0 0,-16zM12,6a6,6 0 1,1 0,12a6,6 0 0,1 0,-12zM11,12h2l3,-4l-2.2,5H11z",
+        )
+    }
+
+    /** 转速（指针表） */
+    val Rpm: ImageVector by lazy {
+        build(
+            "Rpm",
+            "M12,3a9,9 0 1,0 0,18a9,9 0 0,0 0,-18zM12,5a7,7 0 1,1 0,14a7,7 0 0,1 0,-14zM8,8h1.6v1.6H8zM14.4,8H16v1.6h-1.6zM6.4,12H8v1.6H6.4zM16,12h1.6v1.6H16zM11,12h2l2.6,3.4l-1.6,1.2L11,14z",
+        )
+    }
+
+    /** 车门（门+车窗） */
+    val Door: ImageVector by lazy {
+        build(
+            "Door",
+            "M5,3h14v18H5z M7,5v5h4V5zM13,5v5h3V5z",
+        )
+    }
+
+    /** 胎压（轮胎环） */
+    val Tire: ImageVector by lazy {
+        build(
+            "Tire",
+            "M12,2a10,10 0 1,0 0,20a10,10 0 0,0 0,-20zM12,4a8,8 0 1,1 0,16a8,8 0 0,1 0,-16zM12,8a4,4 0 1,1 0,8a4,4 0 0,1 0,-8z",
+        )
+    }
+
     /** 剩余续航（电池） */
     val Range: ImageVector by lazy {
         build(

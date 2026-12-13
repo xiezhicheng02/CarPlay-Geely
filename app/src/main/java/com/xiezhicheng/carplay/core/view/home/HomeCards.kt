@@ -2,6 +2,8 @@ package com.xiezhicheng.carplay.core.view.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -147,6 +150,7 @@ fun VehicleOverviewCard(
     modifier: Modifier = Modifier,
     fillHeight: Boolean = false,
 ) {
+    val colors = HomeTheme.colors
     HomeCard(
         modifier = modifier,
         fillHeight = fillHeight,
@@ -157,15 +161,70 @@ fun VehicleOverviewCard(
             verticalArrangement = if (fillHeight) Arrangement.SpaceEvenly else Arrangement.spacedBy(12.dp),
         ) {
             HomeStatusBar(status = status, onToggleTheme = onToggleTheme)
-            overview.stats.chunked(3).forEach { row ->
+            // 默认一屏展示三列信息（每列两项），更多内容左右翻页。
+            val pages = if (overview.stats.isEmpty()) listOf(emptyList()) else overview.stats.chunked(6)
+            val pagerState = rememberPagerState(pageCount = { pages.size })
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(158.dp),
+                ) { page ->
+                    val chunk = pages[page]
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        repeat(3) { column ->
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                val first = chunk.getOrNull(column * 2)
+                                val second = chunk.getOrNull(column * 2 + 1)
+                                if (first != null) {
+                                    VehicleStatCell(
+                                        stat = first,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(74.dp),
+                                    )
+                                } else {
+                                    Spacer(Modifier.fillMaxWidth().height(74.dp))
+                                }
+                                if (second != null) {
+                                    VehicleStatCell(
+                                        stat = second,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(74.dp),
+                                    )
+                                } else {
+                                    Spacer(Modifier.fillMaxWidth().height(74.dp))
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.Center,
                 ) {
-                    row.forEach { stat ->
-                        VehicleStatCell(stat = stat, modifier = Modifier.weight(1f).height(74.dp))
+                    repeat(pages.size) { index ->
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 3.dp)
+                                .size(if (index == pagerState.currentPage) 7.dp else 5.dp)
+                                .background(
+                                    color = if (index == pagerState.currentPage) colors.accent else colors.divider,
+                                    shape = CircleShape,
+                                ),
+                        )
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

@@ -96,10 +96,16 @@ object HomeUiMapper {
 
     private fun mapVehicleStats(vehicle: VehicleState): List<VehicleStatUi> = listOf(
         VehicleStatUi(
-            icon = HomeIcon.MILEAGE,
-            label = "总里程",
-            value = HomeTexts.mileage(vehicle.totalMileageKm),
-            caption = HomeTexts.trip(vehicle.tripMileageKm),
+            icon = HomeIcon.SPEED,
+            label = "车速",
+            value = HomeTexts.speed(vehicle.speedKmh),
+            caption = HomeTexts.speedCaption(vehicle.speedKmh),
+        ),
+        VehicleStatUi(
+            icon = HomeIcon.RPM,
+            label = "转速",
+            value = HomeTexts.rpm(vehicle.rpm),
+            caption = HomeTexts.rpmCaption(vehicle.rpm),
         ),
         VehicleStatUi(
             icon = HomeIcon.RANGE,
@@ -114,10 +120,10 @@ object HomeUiMapper {
             caption = HomeTexts.consumptionCaption(vehicle.averageFuelConsumptionLPer100Km),
         ),
         VehicleStatUi(
-            icon = HomeIcon.AC,
-            label = "空调温度",
-            value = HomeTexts.acValue(vehicle.acTargetTemperatureC),
-            caption = HomeTexts.acCaption(vehicle.acMode, vehicle.acCirculation),
+            icon = HomeIcon.MILEAGE,
+            label = "总里程",
+            value = HomeTexts.mileage(vehicle.totalMileageKm),
+            caption = HomeTexts.trip(vehicle.tripMileageKm),
         ),
         VehicleStatUi(
             icon = HomeIcon.WINDOW,
@@ -126,10 +132,28 @@ object HomeUiMapper {
             caption = HomeTexts.windowCaption(vehicle.windowSummary),
         ),
         VehicleStatUi(
+            icon = HomeIcon.AC,
+            label = "空调温度",
+            value = HomeTexts.acValue(vehicle.acTargetTemperatureC),
+            caption = HomeTexts.acCaption(vehicle.acMode, vehicle.acCirculation),
+        ),
+        VehicleStatUi(
             icon = HomeIcon.LIGHT,
             label = "灯光",
             value = HomeTexts.lightState(vehicle.lightState),
             caption = HomeTexts.lightCaption(vehicle.lightState),
+        ),
+        VehicleStatUi(
+            icon = HomeIcon.TIRE,
+            label = "胎压",
+            value = HomeTexts.tireSummary(vehicle.tires),
+            caption = HomeTexts.tireCaption(vehicle.tires),
+        ),
+        VehicleStatUi(
+            icon = HomeIcon.DOOR,
+            label = "车门",
+            value = HomeTexts.doors(vehicle.doors),
+            caption = HomeTexts.doorsCaption(vehicle.doors, vehicle.doorLocked),
         ),
     )
 

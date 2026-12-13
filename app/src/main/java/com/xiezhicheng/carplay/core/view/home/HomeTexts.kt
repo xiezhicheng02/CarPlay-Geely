@@ -3,7 +3,9 @@ package com.xiezhicheng.carplay.core.view.home
 import com.xiezhicheng.carplay.core.model.AcCirculation
 import com.xiezhicheng.carplay.core.model.AcMode
 import com.xiezhicheng.carplay.core.model.CarPlayConnectionType
+import com.xiezhicheng.carplay.core.model.Doors
 import com.xiezhicheng.carplay.core.model.LightState
+import com.xiezhicheng.carplay.core.model.TirePressures
 import com.xiezhicheng.carplay.core.model.WindowSummary
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -61,6 +63,46 @@ object HomeTexts {
     // endregion
 
     // region 车辆概览
+
+    fun speed(kmh: Int?): String = if (kmh == null) "--" else "$kmh km/h"
+
+    fun speedCaption(kmh: Int?): String = if (kmh == null) "暂无车速信号" else "当前车速"
+
+    fun rpm(value: Int?): String = if (value == null) "--" else "$value rpm"
+
+    fun rpmCaption(value: Int?): String = if (value == null) "暂无转速信号" else "发动机转速"
+
+    fun doors(doors: Doors): String = when (doors.anyOpen) {
+        true -> "有车门未关"
+        false -> "已全部关闭"
+        null -> "未知"
+    }
+
+    fun doorsCaption(doors: Doors, locked: Boolean?): String = when {
+        doors.anyOpen == true -> "请注意车门"
+        locked == true -> "车门已上锁"
+        locked == false -> "车门未上锁"
+        else -> "车门状态暂未获取"
+    }
+
+    fun tireSummary(tires: TirePressures): String {
+        val values = listOfNotNull(
+            tires.frontLeftKpa, tires.frontRightKpa, tires.rearLeftKpa, tires.rearRightKpa
+        )
+        if (values.isEmpty()) return "--"
+        val min = values.min() / 100f
+        val max = values.max() / 100f
+        return if (kotlin.math.abs(max - min) < 0.05f) {
+            "%.1f bar".format(zh, max)
+        } else {
+            "%.1f–%.1f bar".format(zh, min, max)
+        }
+    }
+
+    fun tireCaption(tires: TirePressures): String =
+        if (listOfNotNull(tires.frontLeftKpa, tires.frontRightKpa, tires.rearLeftKpa, tires.rearRightKpa).isEmpty())
+            "暂无胎压信号" else "四轮胎压"
+
 
     fun mileage(totalKm: Int?): String =
         if (totalKm == null) "--" else "${formatThousands(totalKm)} km"

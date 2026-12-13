@@ -63,6 +63,9 @@ class AndroidSystemSource(
     /** DisplayManager / MediaSessionManager 的回调统一挂主线程 */
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** 逆地理编码 + 天气（Open-Meteo），由定位回调驱动 */
+    private val locationWeather = LocationWeatherSource(app, carSystemMutableFlow)
+
     // ---------------------------------------------------------------------
     // 屏幕
     // ---------------------------------------------------------------------
@@ -130,6 +133,7 @@ class AndroidSystemSource(
                 )
                 old.copy(locationWeatherInfo = info)
             }
+            locationWeather.onLocation(location.latitude, location.longitude)
         }
 
         override fun onProviderEnabled(provider: String) = Unit
@@ -161,6 +165,10 @@ class AndroidSystemSource(
                     LOCATION_MIN_DISTANCE_M,
                     locationListener
                 )
+                // 有些车机/手机不会立刻回调，先取一次最后已知位置
+                manager.getLastKnownLocation(provider)?.let { location ->
+                    locationListener.onLocationChanged(location)
+                }
                 break
             } catch (e: SecurityException) {
                 Log.e(TAG, "observeLocation: 定位权限被拒绝", e)
@@ -566,6 +574,7 @@ class AndroidSystemSource(
         stopObserveDisplay()
         stopObserveLocation()
         stopObserveMedia()
+        locationWeather.stop()
     }
 
     // ---------------------------------------------------------------------

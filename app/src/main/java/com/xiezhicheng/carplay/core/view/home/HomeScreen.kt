@@ -1,18 +1,26 @@
 package com.xiezhicheng.carplay.core.view.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.xiezhicheng.carplay.core.model.ThemeMode
 import com.xiezhicheng.carplay.core.view.design.CarPlayGeelyTheme
@@ -32,7 +40,7 @@ fun HomeScreen(
 ) {
     val colors = HomeTheme.colors
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .drawBehind {
@@ -60,9 +68,25 @@ fun HomeScreen(
                     center = Offset(size.width * 0.10f, size.height * 0.92f),
                 )
             }
-            .safeDrawingPadding()
-            .padding(start = 30.dp, top = 24.dp, end = 30.dp, bottom = 40.dp),
+            .safeDrawingPadding(),
     ) {
+        // 以 720×960dp 车机竖屏为设计基准；手机竖屏按宽度等比缩小，保证字号/间距不错位。
+        val baseWidth = 720f
+        val scale = (maxWidth.value / baseWidth).coerceIn(0.45f, 1f)
+        val baseDensity = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = baseDensity.density * scale,
+                fontScale = baseDensity.fontScale * scale,
+            ),
+        ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .width(720.dp)
+                .height(960.dp)
+                .padding(start = 30.dp, top = 24.dp, end = 30.dp, bottom = 40.dp),
+        ) {
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -90,6 +114,9 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f),
                 fillHeight = true,
             )
+        }
+        }
+        }
         }
     }
 }

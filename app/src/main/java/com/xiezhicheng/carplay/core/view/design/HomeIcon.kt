@@ -32,6 +32,10 @@ enum class HomeIcon {
     CHEVRON_RIGHT,
     INFO,
     HEADLIGHT,
+    SPEED,
+    RPM,
+    DOOR,
+    TIRE,
 }
 
 fun HomeIcon.iconVector(): ImageVector = when (this) {
@@ -58,4 +62,8 @@ fun HomeIcon.iconVector(): ImageVector = when (this) {
     HomeIcon.CHEVRON_RIGHT -> AppIcons.ChevronRight
     HomeIcon.INFO -> AppIcons.Info
     HomeIcon.HEADLIGHT -> AppIcons.Headlight
+    HomeIcon.SPEED -> AppIcons.Speed
+    HomeIcon.RPM -> AppIcons.Rpm
+    HomeIcon.DOOR -> AppIcons.Door
+    HomeIcon.TIRE -> AppIcons.Tire
 }
