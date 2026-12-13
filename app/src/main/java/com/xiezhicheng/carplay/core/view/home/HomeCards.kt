@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,12 +37,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xiezhicheng.carplay.core.model.ThemeMode
@@ -613,48 +618,69 @@ fun MusicCard(
                     }
                 }
 
-                // 控制按钮
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                // 控制按钮：图标行始终居中；音量滑条以覆盖层出现在图标右侧，不参与布局，
+                // 因此展开/收起滑条不会移动任何按钮。
+                var controlRowWidthPx by remember { mutableIntStateOf(0) }
+                val density = LocalDensity.current
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    HomePlainIconButton(
-                        icon = HomeIcon.PREVIOUS.iconVector(),
-                        contentDescription = "上一首",
-                        enabled = music.hasMedia && music.canSkipPrevious,
-                        onClick = actions::onSkipPrevious,
-                    )
-                    Spacer(Modifier.width(20.dp))
-                    HomeCircleIconButton(
-                        icon = if (music.isPlaying) HomeIcon.PAUSE.iconVector() else HomeIcon.PLAY.iconVector(),
-                        contentDescription = if (music.isPlaying) "暂停" else "播放",
-                        size = 42.dp,
-                        iconSize = 18.dp,
-                        filled = true,
-                        enabled = music.hasMedia && music.canPlayPause,
-                        onClick = actions::onPlayPause,
-                    )
-                    Spacer(Modifier.width(20.dp))
-                    HomePlainIconButton(
-                        icon = HomeIcon.NEXT.iconVector(),
-                        contentDescription = "下一首",
-                        enabled = music.hasMedia && music.canSkipNext,
-                        onClick = actions::onSkipNext,
-                    )
-                    Spacer(Modifier.width(24.dp))
-                    HomePlainIconButton(
-                        icon = HomeIcon.VOLUME.iconVector(),
-                        contentDescription = if (volumeExpanded) "收起音量" else "音量",
-                        enabled = music.hasMedia && music.volumePercent >= 0,
-                        onClick = { volumeExpanded = !volumeExpanded },
-                    )
-                    if (volumeExpanded && music.hasMedia && music.volumePercent >= 0) {
-                        Spacer(Modifier.width(12.dp))
-                        HomeVolumeSlider(
-                            progress = music.volumePercent / 100f,
-                            modifier = Modifier.width(96.dp),
-                            onProgressChange = { actions.onVolumeChange((it * 100).toInt()) },
+                    Row(
+                        modifier = Modifier.onGloballyPositioned {
+                            controlRowWidthPx = it.size.width
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        HomePlainIconButton(
+                            icon = HomeIcon.PREVIOUS.iconVector(),
+                            contentDescription = "上一首",
+                            enabled = music.hasMedia && music.canSkipPrevious,
+                            onClick = actions::onSkipPrevious,
                         )
+                        Spacer(Modifier.width(20.dp))
+                        HomeCircleIconButton(
+                            icon = if (music.isPlaying) HomeIcon.PAUSE.iconVector() else HomeIcon.PLAY.iconVector(),
+                            contentDescription = if (music.isPlaying) "暂停" else "播放",
+                            size = 42.dp,
+                            iconSize = 18.dp,
+                            filled = true,
+                            enabled = music.hasMedia && music.canPlayPause,
+                            onClick = actions::onPlayPause,
+                        )
+                        Spacer(Modifier.width(20.dp))
+                        HomePlainIconButton(
+                            icon = HomeIcon.NEXT.iconVector(),
+                            contentDescription = "下一首",
+                            enabled = music.hasMedia && music.canSkipNext,
+                            onClick = actions::onSkipNext,
+                        )
+                        Spacer(Modifier.width(24.dp))
+                        HomePlainIconButton(
+                            icon = HomeIcon.VOLUME.iconVector(),
+                            contentDescription = if (volumeExpanded) "收起音量" else "音量",
+                            enabled = music.hasMedia && music.volumePercent >= 0,
+                            onClick = { volumeExpanded = !volumeExpanded },
+                        )
+                    }
+                    if (volumeExpanded && music.hasMedia && music.volumePercent >= 0) {
+                        val sliderOffsetX = with(density) {
+                            (controlRowWidthPx / 2f).toDp()
+                        } + 60.dp
+                        Box(
+                            modifier = Modifier
+                                .offset(x = sliderOffsetX)
+                                .width(96.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            HomeVolumeSlider(
+                                progress = music.volumePercent / 100f,
+                                onProgressChange = {
+                                    actions.onVolumeChange((it * 100).toInt())
+                                },
+                            )
+                        }
                     }
                 }
             }

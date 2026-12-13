@@ -252,6 +252,19 @@ class AndroidSystemSource(
     }
     private var a2dpReceiverRegistered = false
 
+    /** 系统媒体音量变化（硬件键/其它 App 调整）→ 重新发布，保证滑条跟随真实音量 */
+    private val volumeReceiver: BroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_VOLUME_CHANGED) return
+            val controller = mediaController ?: return
+            if (intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1) != AudioManager.STREAM_MUSIC) {
+                return
+            }
+            publishMediaInfo(controller)
+        }
+    }
+    private var volumeReceiverRegistered = false
+
     /**
      * 注册媒体监听：
      * 1. MediaSessionManager（需要通知使用权，能拿到歌名/歌手/专辑）；
@@ -260,6 +273,7 @@ class AndroidSystemSource(
     private fun observeMedia() {
         observeMediaSessions()
         registerA2dpReceiver()
+        registerVolumeReceiver()
     }
 
     private fun stopObserveMedia() {
@@ -272,6 +286,7 @@ class AndroidSystemSource(
         }
         mediaSessionManager = null
         unregisterA2dpReceiver()
+        unregisterVolumeReceiver()
     }
 
     /**
@@ -475,6 +490,30 @@ class AndroidSystemSource(
         }
     }
 
+    private fun registerVolumeReceiver() {
+        if (volumeReceiverRegistered) return
+        val filter = IntentFilter(ACTION_VOLUME_CHANGED)
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                app.registerReceiver(volumeReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                app.registerReceiver(volumeReceiver, filter)
+            }
+            volumeReceiverRegistered = true
+        } catch (e: Exception) {
+            Log.e(TAG, "registerVolumeReceiver: 注册音量广播失败", e)
+        }
+    }
+
+    private fun unregisterVolumeReceiver() {
+        if (!volumeReceiverRegistered) return
+        try {
+            app.unregisterReceiver(volumeReceiver)
+        } catch (_: Exception) {
+        }
+        volumeReceiverRegistered = false
+    }
+
     private fun registerA2dpReceiver() {
         if (a2dpReceiverRegistered) return
         val filter = IntentFilter(ACTION_A2DP_CONNECTION).apply {
@@ -592,6 +631,8 @@ class AndroidSystemSource(
         val target = (max * percent.coerceIn(0, 100) / 100f).roundToInt()
         runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
             .onFailure { Log.w(TAG, "setStreamVolume failed", it) }
+        // 立即回读一次，避免等待广播造成滑条回跳
+        mediaController?.let { publishMediaInfo(it) }
     }
 
     private fun logMediaAccessMissing(error: Exception?) {
@@ -752,6 +793,10 @@ class AndroidSystemSource(
 
     companion object {
         private const val TAG = "AndroidSystemSource"
+
+        // 系统音量变化广播是 hidden 常量，这里用字面量，避免反射/编译期隐藏 API 引用。
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
 
         private const val LOCATION_INTERVAL_MS = 3_000L
         private const val LOCATION_MIN_DISTANCE_M = 10f
