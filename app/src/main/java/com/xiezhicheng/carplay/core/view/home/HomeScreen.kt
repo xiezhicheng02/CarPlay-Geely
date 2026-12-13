@@ -30,9 +30,6 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = HomeTheme.colors
-    val vehicleExpanded = !state.vehicle.hasData
-    val musicExpanded = !state.music.hasMedia
-    val carPlayExpanded = !vehicleExpanded && !musicExpanded
 
     Column(
         modifier = modifier
@@ -41,11 +38,6 @@ fun HomeScreen(
             .safeDrawingPadding()
             .padding(horizontal = 30.dp, vertical = 16.dp),
     ) {
-        HomeStatusBar(
-            status = state.status,
-            onToggleTheme = onToggleTheme,
-        )
-        Spacer(Modifier.height(12.dp))
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -53,9 +45,9 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             VehicleOverviewCard(
+                status = state.status,
                 overview = state.vehicle,
-                modifier = if (vehicleExpanded) Modifier.weight(1f) else Modifier,
-                fillHeight = vehicleExpanded,
+                onToggleTheme = onToggleTheme,
             )
             CarPlayCard(
                 carPlay = state.carPlay,
@@ -64,14 +56,14 @@ fun HomeScreen(
                 onDisconnect = actions::onDisconnect,
                 onCall = actions::onCall,
                 onSiri = actions::onSiri,
-                modifier = if (carPlayExpanded) Modifier.weight(1f) else Modifier,
-                fillHeight = carPlayExpanded,
+                modifier = Modifier.weight(1f),
+                fillHeight = true,
             )
             MusicCard(
                 music = state.music,
                 actions = actions,
-                modifier = if (musicExpanded) Modifier.weight(1f) else Modifier,
-                fillHeight = musicExpanded,
+                modifier = Modifier.weight(1f),
+                fillHeight = true,
             )
         }
     }

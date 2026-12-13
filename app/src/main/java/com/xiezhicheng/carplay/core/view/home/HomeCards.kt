@@ -59,7 +59,7 @@ fun HomeStatusBar(
         Text(
             text = status.timeText,
             color = colors.textPrimary,
-            fontSize = 40.sp,
+            fontSize = 34.sp,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.width(14.dp))
@@ -125,10 +125,12 @@ private fun ThemePill(themeMode: ThemeMode, onToggleTheme: () -> Unit) {
     }
 }
 
-/** 车辆概览：6 个指标，两行三列。 */
+/** 车辆概览：顶部时间/日期/位置/天气 + 6 个指标（两行三列）。 */
 @Composable
 fun VehicleOverviewCard(
+    status: StatusUi,
     overview: VehicleOverviewUi,
+    onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier,
     fillHeight: Boolean = false,
 ) {
@@ -137,6 +139,7 @@ fun VehicleOverviewCard(
             modifier = if (fillHeight) Modifier.fillMaxHeight() else Modifier,
             verticalArrangement = if (fillHeight) Arrangement.SpaceEvenly else Arrangement.spacedBy(16.dp),
         ) {
+            HomeStatusBar(status = status, onToggleTheme = onToggleTheme)
             overview.stats.chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -566,7 +569,11 @@ fun MusicCard(
 @Composable
 fun VehicleStatsPreview(stats: List<VehicleStatUi>) {
     Box(modifier = Modifier.fillMaxSize()) {
-        VehicleOverviewCard(overview = VehicleOverviewUi(stats = stats))
+        VehicleOverviewCard(
+            status = StatusUi(),
+            overview = VehicleOverviewUi(stats = stats),
+            onToggleTheme = {},
+        )
     }
 }
 
