@@ -1,0 +1,209 @@
+package com.xiezhicheng.carplay.core.view.home
+
+import com.xiezhicheng.carplay.core.model.BluetoothMediaInfo
+import com.xiezhicheng.carplay.core.model.BluetoothPlayState
+import com.xiezhicheng.carplay.core.model.CarPlayAudioInfo
+import com.xiezhicheng.carplay.core.model.CarPlayConnectionType
+import com.xiezhicheng.carplay.core.model.CarPlayInfo
+import com.xiezhicheng.carplay.core.model.CarSystemInfo
+import com.xiezhicheng.carplay.core.model.PlayState
+import com.xiezhicheng.carplay.core.model.SettingInfo
+import com.xiezhicheng.carplay.core.model.VehicleState
+import com.xiezhicheng.carplay.core.view.design.HomeIcon
+import com.xiezhicheng.carplay.core.view.design.components.VehicleStatUi
+
+/**
+ * CarSystemInfo + SettingInfo -> HomeUiState。
+ *
+ * 真实数据优先：字段缺失时返回 "--"，绝不填充假数据。
+ * 该对象不依赖 Android 环境，可在 JVM 单测中直接验证。
+ */
+object HomeUiMapper {
+
+    fun map(
+        carSystem: CarSystemInfo,
+        settings: SettingInfo,
+        nowMs: Long,
+        mediaAccessGranted: Boolean,
+    ): HomeUiState {
+        val vehicle = carSystem.vehicleState
+        val carPlay = carSystem.carPlayInfo
+        val connected = carPlay.isConnection
+        val phoneName = carPlay.carPlayPhoneInfo.deviceName
+            ?: settings.bluetoothDeviceInfo.deviceName
+        val wirelessReady = settings.bluetoothDeviceInfo.connectState ==
+            com.xiezhicheng.carplay.core.model.BluetoothConnectState.CONNECTED ||
+            settings.bluetoothDeviceInfo.deviceName.isNotBlank()
+
+        return HomeUiState(
+            status = mapStatus(carSystem, settings, nowMs),
+            vehicle = VehicleOverviewUi(stats = mapVehicleStats(vehicle)),
+            carPlay = mapCarPlay(
+                connected = connected,
+                connectionType = carPlay.carPlayPhoneInfo.connectionType,
+                phoneName = phoneName,
+                lastMs = settings.lastCarPlayConnectedAtMs,
+                nowMs = nowMs,
+                wirelessReady = wirelessReady,
+            ),
+            music = mapMusic(
+                connected = connected,
+                carPlayAudio = carPlay.carPlayAudioInfo,
+                bluetoothMedia = carSystem.bluetoothMediaInfo,
+                mediaAccessGranted = mediaAccessGranted,
+            ),
+        )
+    }
+
+    private fun mapStatus(
+        carSystem: CarSystemInfo,
+        settings: SettingInfo,
+        nowMs: Long,
+    ): StatusUi {
+        val weather = carSystem.locationWeatherInfo
+        return StatusUi(
+            timeText = HomeTexts.clock(nowMs),
+            dateText = HomeTexts.date(nowMs),
+            weekdayText = HomeTexts.weekday(nowMs),
+            cityText = weather.cityName.orEmpty(),
+            weatherText = weather.weatherDesc.orEmpty(),
+            temperatureText = weather.temperature?.let { "${it.toInt()}℃" }.orEmpty(),
+            themeMode = settings.themeMode,
+        )
+    }
+
+    private fun mapVehicleStats(vehicle: VehicleState): List<VehicleStatUi> = listOf(
+        VehicleStatUi(
+            icon = HomeIcon.MILEAGE,
+            label = "总里程",
+            value = HomeTexts.mileage(vehicle.totalMileageKm),
+            caption = HomeTexts.trip(vehicle.tripMileageKm),
+        ),
+        VehicleStatUi(
+            icon = HomeIcon.RANGE,
+            label = "剩余续航",
+            value = HomeTexts.range(vehicle.remainRangeKm),
+            caption = HomeTexts.fuelCaption(vehicle.fuelPercent),
+        ),
+        VehicleStatUi(
+            icon = HomeIcon.FUEL,
+            label = "平均油耗",
+            value = HomeTexts.consumption(vehicle.averageFuelConsumptionLPer100Km),
+            caption = HomeTexts.consumptionCaption(vehicle.averageFuelConsumptionLPer100Km),
+        ),
+        VehicleStatUi(
+            icon = HomeIcon.AC,
+            label = "空调温度",
+            value = HomeTexts.acValue(vehicle.acTargetTemperatureC),
+            caption = HomeTexts.acCaption(vehicle.acMode, vehicle.acCirculation),
+        ),
+        VehicleStatUi(
+            icon = HomeIcon.WINDOW,
+            label = "车窗",
+            value = HomeTexts.windowSummary(vehicle.windowSummary),
+            caption = HomeTexts.windowCaption(vehicle.windowSummary),
+        ),
+        VehicleStatUi(
+            icon = HomeIcon.LIGHT,
+            label = "灯光",
+            value = HomeTexts.lightState(vehicle.lightState),
+            caption = HomeTexts.lightCaption(vehicle.lightState),
+        ),
+    )
+
+    private fun mapCarPlay(
+        connected: Boolean,
+        connectionType: CarPlayConnectionType,
+        phoneName: String,
+        lastMs: Long,
+        nowMs: Long,
+        wirelessReady: Boolean,
+    ): CarPlayCardUi {
+        val wired = connected && connectionType == CarPlayConnectionType.WIRED_USB
+        val wireless = connected && connectionType == CarPlayConnectionType.WIRELESS_BT_WIFI
+        return CarPlayCardUi(
+            connected = connected,
+            statusText = HomeTexts.carPlayStatus(connected),
+            phoneName = phoneName,
+            lastConnectedText = if (connected) "" else HomeTexts.lastConnected(phoneName, lastMs, nowMs),
+            connectionTypeText = if (connected) HomeTexts.connectionType(connectionType) else "",
+            usbStatusText = if (wired) "已接入" else "未接入",
+            usbHintText = if (wired) "USB 连接 · 正在投屏" else "插入数据线即自动连接",
+            wirelessStatusText = when {
+                wireless -> "已连接"
+                wirelessReady -> "已配对"
+                else -> "未配对"
+            },
+            wirelessHintText = if (wireless) "无线连接 · 正在投屏" else "已配对 $phoneName".takeIf {
+                wirelessReady && phoneName.isNotBlank()
+            } ?: "首次无线连接需配对蓝牙与热点",
+            wirelessReady = wirelessReady,
+            hintText = if (connected) {
+                "断开会自动重连最近一次使用的设备"
+            } else {
+                "首次无线连接需配对蓝牙与热点，之后自动复用"
+            },
+            navSync = if (connected) {
+                NavSyncUi(
+                    title = "导航已同步",
+                    hint = "导航信息会同步到副屏与仪表屏",
+                    synced = true,
+                )
+            } else {
+                NavSyncUi(
+                    title = "导航未同步",
+                    hint = "连接 iPhone 后，手机导航会同步到这里，并投送到仪表屏",
+                    synced = false,
+                )
+            },
+        )
+    }
+
+    private fun mapMusic(
+        connected: Boolean,
+        carPlayAudio: CarPlayAudioInfo,
+        bluetoothMedia: BluetoothMediaInfo,
+        mediaAccessGranted: Boolean,
+    ): MusicUi {
+        val hasCarPlayMedia = connected && !carPlayAudio.title.isNullOrBlank()
+        val hasBluetoothMedia = !hasCarPlayMedia && bluetoothMedia.title.isNotBlank()
+
+        if (hasCarPlayMedia) {
+            return MusicUi(
+                hasMedia = true,
+                title = carPlayAudio.title.orEmpty(),
+                artist = carPlayAudio.artist.orEmpty(),
+                album = carPlayAudio.album.orEmpty(),
+                isPlaying = carPlayAudio.playState == PlayState.PLAYING,
+                positionMs = carPlayAudio.positionMs,
+                durationMs = carPlayAudio.durationMs,
+                volumePercent = carPlayAudio.mediaVolume,
+                canPlayPause = carPlayAudio.canPause,
+                canSkipNext = carPlayAudio.canSkipNext,
+                canSkipPrevious = carPlayAudio.canSkipPrev,
+                canSeek = carPlayAudio.canSeek,
+                mediaAccessGranted = true,
+            )
+        }
+
+        if (hasBluetoothMedia) {
+            return MusicUi(
+                hasMedia = true,
+                title = bluetoothMedia.title,
+                artist = bluetoothMedia.artist,
+                album = bluetoothMedia.album,
+                isPlaying = bluetoothMedia.playState == BluetoothPlayState.PLAYING,
+                positionMs = bluetoothMedia.positionMs,
+                durationMs = bluetoothMedia.durationMs,
+                volumePercent = bluetoothMedia.volumePercent,
+                canPlayPause = bluetoothMedia.canPlayPause,
+                canSkipNext = false,
+                canSkipPrevious = false,
+                canSeek = false,
+                mediaAccessGranted = true,
+            )
+        }
+
+        return MusicUi(hasMedia = false, mediaAccessGranted = mediaAccessGranted)
+    }
+}

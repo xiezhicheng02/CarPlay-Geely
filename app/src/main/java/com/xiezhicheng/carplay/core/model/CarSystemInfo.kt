@@ -36,7 +36,15 @@ data class BluetoothMediaInfo(
     val title: String = "",
     val artist: String = "",
     val album: String = "",
-    val playState: BluetoothPlayState = BluetoothPlayState.STOPPED
+    val playState: BluetoothPlayState = BluetoothPlayState.STOPPED,
+    /** 当前播放位置 ms；-1 未知 */
+    val positionMs: Long = -1,
+    /** 总时长 ms；-1 未知 */
+    val durationMs: Long = -1,
+    /** 车机媒体音量 0..100；-1 未知 */
+    val volumePercent: Int = -1,
+    /** 媒体控制器是否可暂停/继续（决定播放按钮可用性） */
+    val canPlayPause: Boolean = false
 ) {
     companion object {
         val Empty = BluetoothMediaInfo()
@@ -106,6 +114,8 @@ data class VehicleState(
     val radars: RadarDistances = RadarDistances.EMPTY,
     /** 后视镜折叠：true 已折叠，null 未知 */
     val mirrorFolded: Boolean? = null,
+    /** 平均油耗 L/100km；FX11 无信号，null 未知 */
+    val averageFuelConsumptionLPer100Km: Float? = null,
     /** 方向盘按键原始值（保留给按键学习） */
     val steeringButton: Int? = null,
 ) {

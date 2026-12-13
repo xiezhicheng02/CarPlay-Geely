@@ -12,6 +12,7 @@ import android.hardware.display.DisplayManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -34,6 +35,7 @@ import com.xiezhicheng.carplay.core.model.DeviceDisplayState
 import com.xiezhicheng.carplay.core.model.DisplayId
 import com.xiezhicheng.carplay.core.model.DisplayOrientation
 import com.xiezhicheng.carplay.core.model.SafeInset
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -492,6 +494,46 @@ class AndroidSystemSource(
         } catch (e: Exception) {
             Log.e(TAG, "openMediaSessionAccessSettings: 无法打开通知使用权设置", e)
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // 媒体控制（作用于当前绑定的 MediaController）
+    // ---------------------------------------------------------------------
+
+    /** 播放/暂停切换；无可用控制器时忽略 */
+    fun togglePlayPause() {
+        val controller = mediaController ?: return
+        val playing = runCatching { controller.playbackState?.state }.getOrNull() == PlaybackState.STATE_PLAYING
+        runCatching {
+            if (playing) controller.transportControls.pause() else controller.transportControls.play()
+        }.onFailure { Log.w(TAG, "togglePlayPause failed", it) }
+    }
+
+    fun skipNext() {
+        val controller = mediaController ?: return
+        runCatching { controller.transportControls.skipToNext() }
+            .onFailure { Log.w(TAG, "skipNext failed", it) }
+    }
+
+    fun skipPrevious() {
+        val controller = mediaController ?: return
+        runCatching { controller.transportControls.skipToPrevious() }
+            .onFailure { Log.w(TAG, "skipPrevious failed", it) }
+    }
+
+    fun seekTo(positionMs: Long) {
+        if (positionMs < 0L) return
+        val controller = mediaController ?: return
+        runCatching { controller.transportControls.seekTo(positionMs) }
+            .onFailure { Log.w(TAG, "seekTo failed", it) }
+    }
+
+    fun setMediaVolume(percent: Int) {
+        val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = (max * percent.coerceIn(0, 100) / 100f).roundToInt()
+        runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+            .onFailure { Log.w(TAG, "setStreamVolume failed", it) }
     }
 
     private fun logMediaAccessMissing(error: Exception?) {

@@ -1,158 +1,146 @@
 package com.xiezhicheng.carplay.app
 
 import android.os.Bundle
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.xiezhicheng.carplay.core.data.system.AndroidSystemSource
-import com.xiezhicheng.carplay.core.data.system.VehicleBridgeSource
-import com.xiezhicheng.carplay.core.model.BluetoothMediaInfo
-import com.xiezhicheng.carplay.core.model.BluetoothPlayState
-import com.xiezhicheng.carplay.core.model.CarSystemInfo
-import com.xiezhicheng.carplay.core.model.VehicleState
-import com.xiezhicheng.carplay.core.model.WindowSummary
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.xiezhicheng.carplay.core.data.system.CarSystemRepository
 import com.xiezhicheng.carplay.core.view.design.CarPlayGeelyTheme
+import com.xiezhicheng.carplay.core.view.home.HomeActions
+import com.xiezhicheng.carplay.core.view.home.HomeScreen
+import com.xiezhicheng.carplay.core.view.home.HomeViewModel
+import com.xiezhicheng.carplay.core.view.home.HomeViewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * 首屏页面
+ * 首页宿主：只做三件事——装配数据/ViewModel、驱动主题、实现 [HomeActions] 回调。
  *
- * 目前作为 `AndroidSystemSource` 的联调界面：展示车机当前媒体信息（歌名 / 歌手 / 播放状态），
- * 未授予“通知使用权”时给出入口。
+ * 所有布局与状态在 `core/view/home`，方便单测与 Compose 预览；协议/设置入口尚未接入，
+ * 先用 Toast 占位，后续替换为真实的 CarPlay 会话与设置页。
  */
-class HomeActivity : ComponentActivity() {
+class HomeActivity : ComponentActivity(), HomeActions {
 
-    private val systemFlow = MutableStateFlow(CarSystemInfo())
-    private lateinit var systemSource: AndroidSystemSource
-    private lateinit var vehicleSource: VehicleBridgeSource
+    private val mediaAccessFlow = MutableStateFlow(false)
 
-    private var hasMediaAccess by mutableStateOf(false)
+    private lateinit var carSystem: CarSystemRepository
+
+    private val viewModel: HomeViewModel by viewModels {
+        HomeViewModelFactory(
+            carSystemFlow = carSystem.carSystemInfo,
+            settingsRepository = RepositoryProvider.settings,
+            actions = this,
+            mediaAccessFlow = mediaAccessFlow,
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
-        systemSource = AndroidSystemSource(applicationContext, systemFlow)
-        vehicleSource = VehicleBridgeSource(applicationContext, systemFlow)
-        hasMediaAccess = systemSource.hasMediaSessionAccess()
+        hideSystemBars()
+        carSystem = RepositoryProvider.carSystem
+        mediaAccessFlow.value = carSystem.hasMediaSessionAccess()
 
         setContent {
-            CarPlayGeelyTheme {
-                val systemInfo by systemFlow.collectAsState()
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    HomeContent(
-                        media = systemInfo.bluetoothMediaInfo,
-                        vehicle = systemInfo.vehicleState,
-                        hasMediaAccess = hasMediaAccess,
-                        onRequestMediaAccess = systemSource::openMediaSessionAccessSettings,
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val themeMode = state.status.themeMode
+            val dark = when (themeMode) {
+                com.xiezhicheng.carplay.core.model.ThemeMode.DARK -> true
+                com.xiezhicheng.carplay.core.model.ThemeMode.LIGHT -> false
+                com.xiezhicheng.carplay.core.model.ThemeMode.AUTO -> isSystemInDarkTheme()
+            }
+            CarPlayGeelyTheme(themeMode = themeMode) {
+                HomeScreen(
+                    state = state,
+                    actions = this@HomeActivity,
+                    onToggleTheme = { viewModel.toggleTheme(currentlyDark = dark) },
+                )
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        systemSource.startObserve()
-        vehicleSource.startObserve()
+        carSystem.start()
+    }
+
+    override fun onStop() {
+        carSystem.stop()
+        super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
         // 用户可能刚在系统设置里授予“通知使用权”，回到页面时补一次
-        hasMediaAccess = systemSource.hasMediaSessionAccess()
-        systemSource.refreshMediaSessions()
+        mediaAccessFlow.value = carSystem.hasMediaSessionAccess()
+        carSystem.refreshMediaSessions()
     }
 
-    override fun onStop() {
-        systemSource.stopObserve()
-        vehicleSource.stopObserve()
-        super.onStop()
+    // region HomeActions
+
+    override fun onConnect() {
+        toast("CarPlay 连接协议接入中，稍后开放")
     }
-}
 
-@Composable
-private fun HomeContent(
-    media: BluetoothMediaInfo,
-    vehicle: VehicleState,
-    hasMediaAccess: Boolean,
-    onRequestMediaAccess: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.padding(24.dp)) {
-        Text(text = "车机媒体", style = MaterialTheme.typography.headlineSmall)
-        Spacer(modifier = Modifier.height(16.dp))
+    override fun onOpenSettings() {
+        toast("设置页开发中")
+    }
 
-        Text(
-            text = media.title.ifBlank { "暂无媒体" },
-            style = MaterialTheme.typography.titleLarge
-        )
-        if (media.artist.isNotBlank()) {
-            Text(
-                text = media.artist,
-                style = MaterialTheme.typography.bodyLarge
-            )
+    override fun onOpenMediaAccessSettings() {
+        carSystem.openMediaSessionAccessSettings()
+    }
+
+    override fun onDisconnect() {
+        toast("断开连接协议接入中")
+    }
+
+    override fun onPlayPause() {
+        carSystem.togglePlayPause()
+    }
+
+    override fun onSkipNext() {
+        carSystem.skipNext()
+    }
+
+    override fun onSkipPrevious() {
+        carSystem.skipPrevious()
+    }
+
+    override fun onSeekTo(positionMs: Long) {
+        carSystem.seekTo(positionMs)
+    }
+
+    override fun onVolumeChange(percent: Int) {
+        carSystem.setMediaVolume(percent)
+    }
+
+    override fun onCall() {
+        toast("电话功能接入中")
+    }
+
+    override fun onSiri() {
+        toast("Siri 接入中")
+    }
+
+    // endregion
+
+    /** 车机首页全屏显示（隐藏状态栏/导航栏），由界面自己绘制时间与状态。 */
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        Text(
-            text = when (media.playState) {
-                BluetoothPlayState.PLAYING -> "播放中"
-                BluetoothPlayState.PAUSED -> "已暂停"
-                BluetoothPlayState.STOPPED -> "未播放"
-            },
-            style = MaterialTheme.typography.bodyMedium
-        )
+    }
 
-        Spacer(modifier = Modifier.height(24.dp))
-        Text(text = "车辆信息", style = MaterialTheme.typography.titleMedium)
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "车速 ${vehicle.speedKmh?.let { "$it km/h" } ?: "--"} · 转速 ${vehicle.rpm?.let { "$it rpm" } ?: "--"}",
-            style = MaterialTheme.typography.bodyLarge
-        )
-        Text(
-            text = "挡位 ${vehicle.gear.name} · 车门 ${vehicle.doors.anyOpen?.let { if (it) "有车门未关" else "已关闭" } ?: "未知"}",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = "车窗 ${when (vehicle.windowSummary) {
-                WindowSummary.ALL_CLOSED -> "全部关闭"
-                WindowSummary.PARTIALLY_OPEN -> "部分开启"
-                WindowSummary.UNKNOWN -> "未知"
-            }} · 灯光 ${vehicle.lightState.name}",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = "胎压 ${vehicle.tires.frontLeftKpa?.let { "%.0f kPa".format(it) } ?: "--"}（左前）· 车外 ${vehicle.ambientTemperatureC?.let { "%.1f℃".format(it) } ?: "--"}",
-            style = MaterialTheme.typography.bodyMedium
-        )
-
-        if (!hasMediaAccess) {
-            Spacer(modifier = Modifier.height(24.dp))
-            Text(
-                text = "读取歌名需要“通知使用权”（只读媒体会话，不读取通知内容）",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = onRequestMediaAccess) {
-                Text(text = "授予通知使用权")
-            }
-        }
+    private fun toast(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 }

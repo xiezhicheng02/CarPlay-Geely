@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 【厂商私有桥接数据源】
@@ -57,7 +58,7 @@ class VehicleBridgeSource(
                         }
                         onVehicleBridgeDisconnect()
                     }
-                delay(POLL_INTERVAL_MS)
+                delay(POLL_INTERVAL_MS.milliseconds)
             }
         }
     }
@@ -120,7 +121,7 @@ class VehicleBridgeSource(
 
     private companion object {
         const val TAG = "VehicleBridgeSource"
-        const val POLL_INTERVAL_MS = 1_000L
+        const val POLL_INTERVAL_MS = 3_000L
         const val READ_OK = "READ_OK"
 
         /** 读取当前车型确认的全部字段；未绑定字段由车桥直接跳过。 */

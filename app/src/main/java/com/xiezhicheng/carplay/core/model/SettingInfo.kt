@@ -18,6 +18,8 @@ data class SettingInfo(
      */
     val mainHubAreaConfig: CarPlayRenderAreaConfig = CarPlayRenderAreaConfig.Empty,
     val instrumentAreaConfig: CarPlayRenderAreaConfig = CarPlayRenderAreaConfig.Empty,
+    // 最近一次 CarPlay 会话建立时间（毫秒）；0 表示未知（用于首页“上次连接 · N 天前”）
+    val lastCarPlayConnectedAtMs: Long = 0L,
 ) {
     companion object {
         val Empty = SettingInfo(
@@ -25,7 +27,8 @@ data class SettingInfo(
             wifiInfo = WifiInfo.Empty,
             bluetoothDeviceInfo = BluetoothDeviceInfo.Empty,
             mainHubAreaConfig = CarPlayRenderAreaConfig.Empty,
-            instrumentAreaConfig = CarPlayRenderAreaConfig.Empty
+            instrumentAreaConfig = CarPlayRenderAreaConfig.Empty,
+            lastCarPlayConnectedAtMs = 0L
         )
     }
 }

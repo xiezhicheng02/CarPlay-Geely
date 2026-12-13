@@ -1,0 +1,561 @@
+package com.xiezhicheng.carplay.core.view.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.xiezhicheng.carplay.core.model.ThemeMode
+import com.xiezhicheng.carplay.core.view.design.HomeIcon
+import com.xiezhicheng.carplay.core.view.design.HomeTheme
+import com.xiezhicheng.carplay.core.view.design.components.DotStatusBadge
+import com.xiezhicheng.carplay.core.view.design.components.HomeCard
+import com.xiezhicheng.carplay.core.view.design.components.HomeCircleIconButton
+import com.xiezhicheng.carplay.core.view.design.components.HomeGhostButton
+import com.xiezhicheng.carplay.core.view.design.components.HomePillBadge
+import com.xiezhicheng.carplay.core.view.design.components.HomePrimaryButton
+import com.xiezhicheng.carplay.core.view.design.components.HomeProgressBar
+import com.xiezhicheng.carplay.core.view.design.components.HomeVolumeSlider
+import com.xiezhicheng.carplay.core.view.design.components.TransportTile
+import com.xiezhicheng.carplay.core.view.design.components.VehicleStatCell
+import com.xiezhicheng.carplay.core.view.design.components.VehicleStatUi
+import com.xiezhicheng.carplay.core.view.design.iconVector
+
+/** 顶部时间/日期/位置/天气 + 主题切换。 */
+@Composable
+fun HomeStatusBar(
+    status: StatusUi,
+    onToggleTheme: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = HomeTheme.colors
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = status.timeText,
+            color = colors.textPrimary,
+            fontSize = 40.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(text = status.dateText, color = colors.textSecondary, fontSize = 14.sp)
+            Spacer(Modifier.height(2.dp))
+            Text(text = status.weekdayText, color = colors.textTertiary, fontSize = 12.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        if (status.cityText.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = HomeIcon.LOCATION.iconVector(),
+                    contentDescription = null,
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(text = status.cityText, color = colors.textSecondary, fontSize = 14.sp)
+            }
+            Spacer(Modifier.width(18.dp))
+        }
+        if (status.weatherText.isNotBlank() || status.temperatureText.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = HomeIcon.CLOUD.iconVector(),
+                    contentDescription = null,
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = listOf(status.weatherText, status.temperatureText)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" "),
+                    color = colors.textSecondary,
+                    fontSize = 14.sp,
+                )
+            }
+            Spacer(Modifier.width(18.dp))
+        }
+        ThemePill(themeMode = status.themeMode, onToggleTheme = onToggleTheme)
+    }
+}
+
+@Composable
+private fun ThemePill(themeMode: ThemeMode, onToggleTheme: () -> Unit) {
+    val colors = HomeTheme.colors
+    val label = when (themeMode) {
+        ThemeMode.LIGHT -> "白天"
+        ThemeMode.DARK -> "夜间"
+        ThemeMode.AUTO -> if (androidx.compose.foundation.isSystemInDarkTheme()) "夜间" else "白天"
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surfaceElevated)
+            .clickable(onClick = onToggleTheme)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, color = colors.textSecondary, fontSize = 13.sp)
+    }
+}
+
+/** 车辆概览：6 个指标，两行三列。 */
+@Composable
+fun VehicleOverviewCard(
+    overview: VehicleOverviewUi,
+    modifier: Modifier = Modifier,
+) {
+    HomeCard(modifier = modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            overview.stats.chunked(3).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    row.forEach { stat ->
+                        VehicleStatCell(stat = stat, modifier = Modifier.weight(1f))
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+/** CarPlay 连接卡片：头部 + 导航同步预览 + 手机/传输方式。 */
+@Composable
+fun CarPlayCard(
+    carPlay: CarPlayCardUi,
+    onOpenSettings: () -> Unit,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    onCall: () -> Unit,
+    onSiri: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = HomeTheme.colors
+    HomeCard(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = HomeIcon.CARPLAY.iconVector(),
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(text = "CarPlay", color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(8.dp))
+            DotStatusBadge(
+                text = carPlay.statusText,
+                dotColor = if (carPlay.connected) colors.success else colors.warning,
+            )
+            Spacer(Modifier.weight(1f))
+            if (carPlay.connected) {
+                HomeGhostButton(
+                    text = "断开连接",
+                    icon = HomeIcon.PHONE.iconVector(),
+                    onClick = onDisconnect,
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            HomeGhostButton(text = "设置", icon = HomeIcon.SETTINGS.iconVector(), onClick = onOpenSettings)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            NavSyncPanel(
+                nav = carPlay.navSync,
+                modifier = Modifier.weight(0.9f).fillMaxHeight(),
+            )
+            if (carPlay.connected) {
+                ConnectedPhonePanel(
+                    carPlay = carPlay,
+                    onCall = onCall,
+                    onSiri = onSiri,
+                    modifier = Modifier.weight(1.25f),
+                )
+            } else {
+                IdleConnectPanel(
+                    carPlay = carPlay,
+                    onConnect = onConnect,
+                    modifier = Modifier.weight(1.25f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavSyncPanel(nav: NavSyncUi, modifier: Modifier = Modifier) {
+    val colors = HomeTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surfaceMuted)
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = HomeIcon.SYNC.iconVector(),
+                contentDescription = null,
+                tint = colors.textTertiary,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(text = "导航同步 · 仪表屏副屏预览", color = colors.textTertiary, fontSize = 12.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        if (nav.synced) {
+            Text(text = nav.title, color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(text = nav.hint, color = colors.textSecondary, fontSize = 13.sp)
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceElevated),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = HomeIcon.SYNC.iconVector(),
+                    contentDescription = null,
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(text = nav.title, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(text = nav.hint, color = colors.textSecondary, fontSize = 13.sp, lineHeight = 20.sp)
+        }
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun IdleConnectPanel(
+    carPlay: CarPlayCardUi,
+    onConnect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = HomeTheme.colors
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceMuted),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = HomeIcon.PHONE.iconVector(),
+                    contentDescription = null,
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = carPlay.phoneName.ifBlank { "未连接 iPhone" },
+                    color = colors.textPrimary,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (carPlay.lastConnectedText.isNotBlank()) {
+                    Text(text = carPlay.lastConnectedText, color = colors.textTertiary, fontSize = 12.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        HomePrimaryButton(
+            text = "连接",
+            icon = HomeIcon.WIFI.iconVector(),
+            trailingText = "USB 优先",
+            onClick = onConnect,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TransportTile(
+                icon = HomeIcon.USB.iconVector(),
+                title = "USB 数据线",
+                statusText = carPlay.usbStatusText,
+                hintText = carPlay.usbHintText,
+                modifier = Modifier.weight(1f),
+                onClick = onConnect,
+            )
+            TransportTile(
+                icon = HomeIcon.WIFI.iconVector(),
+                title = "无线 CarPlay",
+                statusText = carPlay.wirelessStatusText,
+                hintText = carPlay.wirelessHintText,
+                modifier = Modifier.weight(1f),
+                highlighted = carPlay.wirelessReady,
+                onClick = onConnect,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = HomeIcon.INFO.iconVector(),
+                contentDescription = null,
+                tint = colors.textTertiary,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(text = carPlay.hintText, color = colors.textTertiary, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ConnectedPhonePanel(
+    carPlay: CarPlayCardUi,
+    onCall: () -> Unit,
+    onSiri: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = HomeTheme.colors
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = carPlay.phoneName.ifBlank { "iPhone" },
+                color = colors.textPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.weight(1f))
+            HomeGhostButton(text = "电话", icon = HomeIcon.PHONE.iconVector(), onClick = onCall)
+            Spacer(Modifier.width(8.dp))
+            HomeGhostButton(text = "Siri", icon = HomeIcon.MUSIC.iconVector(), onClick = onSiri)
+        }
+        if (carPlay.connectionTypeText.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(text = carPlay.connectionTypeText, color = colors.textSecondary, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ConnectedInfoTile("手机电量", carPlay.phoneBatteryText.ifBlank { "--" }, Modifier.weight(1f))
+            ConnectedInfoTile("本次会话", carPlay.sessionText.ifBlank { "--" }, Modifier.weight(1f))
+            ConnectedInfoTile("投屏画面", carPlay.displayText.ifBlank { "--" }, Modifier.weight(1f))
+        }
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = HomeIcon.INFO.iconVector(),
+                contentDescription = null,
+                tint = colors.textTertiary,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(text = carPlay.hintText, color = colors.textTertiary, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ConnectedInfoTile(label: String, value: String, modifier: Modifier = Modifier) {
+    val colors = HomeTheme.colors
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceMuted)
+            .padding(14.dp),
+    ) {
+        Text(text = label, color = colors.textTertiary, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(text = value, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** 媒体卡片：左文案/控制，右封面（未连接态显示“暂无媒体”）。 */
+@Composable
+fun MusicCard(
+    music: MusicUi,
+    actions: HomeActions,
+    modifier: Modifier = Modifier,
+) {
+    val colors = HomeTheme.colors
+    HomeCard(modifier = modifier) {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = music.title.ifBlank { "暂无媒体" },
+                    color = colors.textPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (music.artist.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = listOf(music.artist, music.album)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        color = colors.textSecondary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                if (!music.hasMedia) {
+                    Text(
+                        text = if (!music.mediaAccessGranted) {
+                            "授予通知使用权后，可显示车机播放器的歌曲信息"
+                        } else {
+                            "未播放"
+                        },
+                        color = colors.textTertiary,
+                        fontSize = 13.sp,
+                    )
+                    if (!music.mediaAccessGranted) {
+                        Spacer(Modifier.height(12.dp))
+                        HomeGhostButton(
+                            text = "去授权",
+                            icon = HomeIcon.SETTINGS.iconVector(),
+                            onClick = actions::onOpenMediaAccessSettings,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    val progress = if (music.positionMs >= 0 && music.durationMs > 0) {
+                        music.positionMs.toFloat() / music.durationMs
+                    } else 0f
+                    HomeProgressBar(progress = progress)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = HomeTexts.mediaDuration(music.positionMs.coerceAtLeast(0)),
+                            color = colors.textTertiary,
+                            fontSize = 11.sp,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = HomeTexts.mediaDuration(music.durationMs.coerceAtLeast(0)),
+                            color = colors.textTertiary,
+                            fontSize = 11.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        HomeCircleIconButton(
+                            icon = HomeIcon.PREVIOUS.iconVector(),
+                            contentDescription = "上一首",
+                            enabled = music.canSkipPrevious,
+                            onClick = actions::onSkipPrevious,
+                        )
+                        HomeCircleIconButton(
+                            icon = if (music.isPlaying) HomeIcon.PAUSE.iconVector() else HomeIcon.PLAY.iconVector(),
+                            contentDescription = if (music.isPlaying) "暂停" else "播放",
+                            filled = true,
+                            enabled = music.canPlayPause,
+                            onClick = actions::onPlayPause,
+                        )
+                        HomeCircleIconButton(
+                            icon = HomeIcon.NEXT.iconVector(),
+                            contentDescription = "下一首",
+                            enabled = music.canSkipNext,
+                            onClick = actions::onSkipNext,
+                        )
+                        if (music.volumePercent >= 0) {
+                            Spacer(Modifier.width(10.dp))
+                            Icon(
+                                imageVector = HomeIcon.VOLUME.iconVector(),
+                                contentDescription = null,
+                                tint = colors.textTertiary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            HomeVolumeSlider(
+                                progress = music.volumePercent / 100f,
+                                modifier = Modifier.weight(1f),
+                                onProgressChange = { actions.onVolumeChange((it * 100).toInt()) },
+                            )
+                        }
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(172.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(colors.mediaArtStart, colors.mediaArtEnd),
+                        ),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = HomeIcon.MUSIC.iconVector(),
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(84.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 供预览/测试使用的空指标占位。 */
+@Composable
+fun VehicleStatsPreview(stats: List<VehicleStatUi>) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        VehicleOverviewCard(overview = VehicleOverviewUi(stats = stats))
+    }
+}
+
+@Suppress("unused")
+@Composable
+private fun PillPreview() {
+    HomePillBadge(text = "就绪")
+}
+
+@Suppress("unused")
+@Composable
+private fun EmptyCardPreview() {
+    HomeCard { Spacer(Modifier.height(8.dp)) }
+}

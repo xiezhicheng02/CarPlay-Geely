@@ -11,10 +11,10 @@
 | 项 | 状态 |
 |---|---|
 | 工程状态 | 可编译：`:app:assembleDebug`、`:vehicle-api:assembleDebug`、`:vehicle-bridge:assembleDebug`、`:app:lintDebug` 通过 |
-| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体信息；协议/车辆桥为占位）、`core/view/design` 主题骨架 |
+| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡） |
 | 未开始 | `feature/*` 各屏、`navigation`、设计系统组件与品牌色、协议栈接入 |
 
-首页目前是媒体信息联调页（`HomeActivity`：歌名/歌手/播放状态 + 通知使用权入口），`feature/home` 落地时替换。
+首页已按设计稿实现（`core/view/home`）：顶部时间/日期/主题切换、车辆信息 6 项、CarPlay 连接卡（导航同步预览 + 未连接/已连接两套面板）、媒体卡；数据全部来自真实数据源，缺失显示 `--`，已连接面板为后续设计图预留。亮/暗效果见 `docs/screenshots/home-light.png`、`docs/screenshots/home-dark.png`。
 
 ---
 
@@ -48,7 +48,8 @@ CarPlayGeely/
 │       ├── java/com/xiezhicheng/carplay/
 │       │   ├── app/                        装配层
 │       │   │   ├── CarPlayGeelyApp.kt      Application：只负责调用 RepositoryProvider.init
-│       │   │   ├── HomeActivity.kt         唯一 Activity（launcher），承载 Compose 根
+│       │   │   ├── HomeActivity.kt         唯一 Activity（launcher），装配 ViewModel/主题并实现 HomeActions
+│       │   │   └── RepositoryProvider.kt   Settings/SettingsRepository/CarSystemRepository 单例装配
 │       │   │   └── RepositoryProvider.kt   全项目唯一装配点，持有 SettingsRepository
 │       │   │
 │       │   ├── core/
@@ -144,7 +145,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 1. `core/model` **不 import 任何 Android 类**（`android.*`、`androidx.*`、`R`）。
 2. `core/data/store` **只依赖 `core/model` + DataStore**，不碰 `R`、`core/view`、`core/data/system`、`feature`。
-3. `core/view/design` **不依赖 `core/data/*`、不依赖业务**；`core/data/system` **不依赖 UI/持久化**。
+3. `core/view/design` **不依赖 `core/data/*`、不依赖业务**；`core/view/home` **只读 UI 状态**（数据由 Activity 注入 Flow），`core/data/system` **不依赖 UI/持久化**。
 
 `app` 只做三件事：启动装配、承载 Compose、持有单例。业务逻辑、系统调用、数据读写都不能写在 `app` 里。
 
@@ -158,7 +159,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | `core/model` | 业务数据的形状（快照/配置/枚举） | 无 | Android 类、`R`、Compose |
 | `core/data/store` | 需要跨重启记住的用户偏好 | `core/model`、DataStore | `R`、UI、`core/data/system` |
 | `core/data/system` | 系统/协议/车辆数据的采集与回流 | Android SDK、`core/model` | `core/data/store`、UI |
-| `core/view/design` | 颜色/字体/主题 | Compose、Material3 | 数据层、业务概念 |
+| `core/view/design` | 颜色/字体/主题/通用组件 | Compose、Material3 | 数据层、业务概念 |
+| `core/view/home` | 首页状态 + 首页 UI | `core/model`、`core/view/design`、Compose、Lifecycle | `core/data/*`（由 Activity 注入 Flow）、协议实现 |
 | `feature/<x>`（待建） | 一屏的完整实现（Screen + ViewModel + UiState） | 上面全部 + 自己 | 被别的 feature 直接引用 |
 | `:vehicle-api` | 车辆桥公开契约：AIDL、`VehicleBridgeClient`、profile DTO | 仅 androidx-core-ktx | 厂商地址表、UI、`:app` |
 | `:vehicle-bridge` | 车桥实现 APK：ECARX/OneOS 读取、按键、投屏租约、车型 profile | `:vehicle-api` | `:app`、Compose |
@@ -255,6 +257,19 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - 字段映射（`VehicleStateMapper.kt`）：`SPEED→speedKmh`、`RPM→rpm`（桥 scale 0.5）、`GEAR_STAGE→gear`、`DOOR_*→doors`、`WINDOW_*→windows`、`TIRE_*→tires`（桥已把 800..5000 kPa 归一化）、`RADAR_*→radars`、`AMBIENT/CABIN_TEMPERATURE→温度`、`LEFT/RIGHT_INDICATOR、HIGH/LOW_BEAM、POSITION_LIGHT、REAR_FOG_LIGHT→lights`、`MIRROR_FOLDED`、`ODOMETER`、`GEAR_STAGE` 等；`FLAG_*` 二进制值按 `>=0.5` 判真。
 
 验证命令：`:app:testDebugUnitTest --tests com.xiezhicheng.carplay.core.data.system.VehicleStateMapperTest`；实车检查见文末清单。
+
+### `core/view/home/` —— 首页（状态 + UI）
+
+| 文件 | 职责 |
+| --- | --- |
+| `HomeUiState.kt` | 页面只读状态：`StatusUi` / `VehicleOverviewUi` / `CarPlayCardUi` / `NavSyncUi` / `MusicUi` |
+| `HomeTexts.kt` | 纯格式化（时间/日期/里程/空调/灯光/连接类型/时长），无 Android 依赖 |
+| `HomeUiMapper.kt` | `CarSystemInfo + SettingInfo -> HomeUiState`；真实数据优先、缺失输出 `--`，可 JVM 单测 |
+| `HomeViewModel.kt` | `combine` 三路 Flow + 每秒 ticker，`stateIn(WhileSubscribed(5s))`；`toggleTheme()` 写回 DataStore |
+| `HomeActions.kt` | 交互接口（连接/设置/媒体控制/授权/电话/Siri），Activity 实现，Compose 只调用 |
+| `HomeScreen.kt` | 页面骨架 + 亮/暗 Preview，负责布局与滚动，不持业务状态 |
+| `HomeCards.kt` | 顶部状态、车辆概览、CarPlay 卡（未连接/已连接面板）、媒体卡等组合组件 |
+| `HomeViewModelFactory` | 注入 `CarSystemRepository` 的 Flow、`SettingsRepository`、Actions、媒体授权 Flow |
 
 ### `core/view/design/` —— 设计系统
 
@@ -372,7 +387,7 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 ## 路线图
 
 1. **`core/view/design`**：换品牌色板、字号层级、`Dimens.kt`（间距/圆角/触控区），关闭 `dynamicColor`。
-2. **`feature/home`**：四入口首页（无线连接 / USB / 断开 / 设置）+ 顶部状态栏（时间、连接状态）+ 车辆信息卡；先接 Fake 数据。
+2. ~~`feature/home` 首页~~：已落到 `core/view/home`（顶部状态 + 车辆卡 + CarPlay 卡 + 媒体卡，真实数据、亮暗主题）；已连接面板待设计图细化。
 3. **`feature/settings`**：显示（主题、亮度）、声音（系统音量、提示音）两组；音量直接读写系统，不做本地缓存。
 4. **`feature/wizard`**：无线连接三步向导（选择手机 → 网络方式 → 连接进度）。
 5. **`feature/usb`**：USB 接入页。

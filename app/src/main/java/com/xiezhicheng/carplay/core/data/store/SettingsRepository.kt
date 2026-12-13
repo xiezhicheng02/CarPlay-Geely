@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.xiezhicheng.carplay.core.model.BluetoothConnectState
@@ -42,6 +43,9 @@ class SettingsRepository(private val context: Context) {
     private val KEY_MAIN_VP_WIDTH = intPreferencesKey("main_vp_width")
     private val KEY_MAIN_VP_HEIGHT = intPreferencesKey("main_vp_height")
     private val KEY_MAIN_VP_SYNC_NIGHT = booleanPreferencesKey("main_vp_sync_night")
+
+    // 最近一次 CarPlay 会话时间
+    private val KEY_LAST_CARPLAY_AT = longPreferencesKey("last_carplay_at")
 
     // instrumentAreaConfig CarPlayRenderAreaConfig
     private val KEY_INST_VP_LEFT = intPreferencesKey("inst_vp_left")
@@ -84,6 +88,9 @@ class SettingsRepository(private val context: Context) {
                 connectState = btConnState
             )
 
+            // ========== 最近一次 CarPlay 会话 ==========
+            val lastCarPlayAt = prefs[KEY_LAST_CARPLAY_AT] ?: 0L
+
             // ========== mainHubAreaConfig ==========
             val mainVpLeft = prefs[KEY_MAIN_VP_LEFT] ?: 0
             val mainVpTop = prefs[KEY_MAIN_VP_TOP] ?: 0
@@ -117,7 +124,8 @@ class SettingsRepository(private val context: Context) {
                 wifiInfo = wifiInfo,
                 bluetoothDeviceInfo = btDeviceInfo,
                 mainHubAreaConfig = mainHubAreaConfig,
-                instrumentAreaConfig = instrumentAreaConfig
+                instrumentAreaConfig = instrumentAreaConfig,
+                lastCarPlayConnectedAtMs = lastCarPlayAt
             )
         }
 
@@ -146,6 +154,8 @@ class SettingsRepository(private val context: Context) {
             prefs[KEY_MAIN_VP_WIDTH] = info.mainHubAreaConfig.viewportWidth
             prefs[KEY_MAIN_VP_HEIGHT] = info.mainHubAreaConfig.viewportHeight
             prefs[KEY_MAIN_VP_SYNC_NIGHT] = info.mainHubAreaConfig.syncNightMode
+
+            prefs[KEY_LAST_CARPLAY_AT] = info.lastCarPlayConnectedAtMs
 
             // instrumentAreaConfig
             prefs[KEY_INST_VP_LEFT] = info.instrumentAreaConfig.viewportLeft
