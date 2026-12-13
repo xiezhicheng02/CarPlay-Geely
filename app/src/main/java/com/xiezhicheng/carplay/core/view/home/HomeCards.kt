@@ -3,7 +3,11 @@ package com.xiezhicheng.carplay.core.view.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -146,7 +150,7 @@ fun VehicleOverviewCard(
     HomeCard(
         modifier = modifier,
         fillHeight = fillHeight,
-        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 16.dp),
     ) {
         Column(
             modifier = if (fillHeight) Modifier.fillMaxHeight() else Modifier,
@@ -159,7 +163,7 @@ fun VehicleOverviewCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEach { stat ->
-                        VehicleStatCell(stat = stat, modifier = Modifier.weight(1f).height(68.dp))
+                        VehicleStatCell(stat = stat, modifier = Modifier.weight(1f).height(74.dp))
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -453,23 +457,29 @@ fun MusicCard(
     HomeCard(
         modifier = modifier,
         fillHeight = fillHeight,
-        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        padding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
         Row(
-            modifier = if (fillHeight) Modifier.fillMaxHeight() else Modifier,
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier),
+                modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // 标题 / 歌手 / 歌词
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(6.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         text = music.title.ifBlank { "暂无媒体" },
                         color = colors.textPrimary,
@@ -481,7 +491,6 @@ fun MusicCard(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (music.artist.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
                         Text(
                             text = listOf(music.artist, music.album)
                                 .filter { it.isNotBlank() }
@@ -495,18 +504,23 @@ fun MusicCard(
                         )
                     }
                     if (music.lyrics.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        music.lyrics.take(2).forEachIndexed { index, line ->
-                            Text(
-                                text = line,
-                                color = colors.textTertiary,
-                                fontSize = 13.sp,
-                                fontWeight = if (index == 1) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Spacer(Modifier.height(2.dp))
+                            music.lyrics.take(3).forEachIndexed { index, line ->
+                                Text(
+                                    text = line,
+                                    color = colors.textTertiary,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (index == 1) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                 }
@@ -517,6 +531,7 @@ fun MusicCard(
                         music.positionMs.toFloat() / music.durationMs
                     } else 0f
                     HomeProgressBar(progress = progress, height = 5.dp)
+                    Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -536,55 +551,53 @@ fun MusicCard(
                 }
 
                 // 控制按钮
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        HomePlainIconButton(
-                            icon = HomeIcon.PREVIOUS.iconVector(),
-                            contentDescription = "上一首",
-                            enabled = music.hasMedia && music.canSkipPrevious,
-                            onClick = actions::onSkipPrevious,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    HomePlainIconButton(
+                        icon = HomeIcon.PREVIOUS.iconVector(),
+                        contentDescription = "上一首",
+                        enabled = music.hasMedia && music.canSkipPrevious,
+                        onClick = actions::onSkipPrevious,
+                    )
+                    Spacer(Modifier.width(20.dp))
+                    HomeCircleIconButton(
+                        icon = if (music.isPlaying) HomeIcon.PAUSE.iconVector() else HomeIcon.PLAY.iconVector(),
+                        contentDescription = if (music.isPlaying) "暂停" else "播放",
+                        size = 42.dp,
+                        iconSize = 18.dp,
+                        filled = true,
+                        enabled = music.hasMedia && music.canPlayPause,
+                        onClick = actions::onPlayPause,
+                    )
+                    Spacer(Modifier.width(20.dp))
+                    HomePlainIconButton(
+                        icon = HomeIcon.NEXT.iconVector(),
+                        contentDescription = "下一首",
+                        enabled = music.hasMedia && music.canSkipNext,
+                        onClick = actions::onSkipNext,
+                    )
+                    Spacer(Modifier.width(24.dp))
+                    HomePlainIconButton(
+                        icon = HomeIcon.VOLUME.iconVector(),
+                        contentDescription = if (volumeExpanded) "收起音量" else "音量",
+                        enabled = music.hasMedia && music.volumePercent >= 0,
+                        onClick = { volumeExpanded = !volumeExpanded },
+                    )
+                    if (volumeExpanded && music.hasMedia && music.volumePercent >= 0) {
+                        Spacer(Modifier.width(12.dp))
+                        HomeVolumeSlider(
+                            progress = music.volumePercent / 100f,
+                            modifier = Modifier.width(96.dp),
+                            onProgressChange = { actions.onVolumeChange((it * 100).toInt()) },
                         )
-                        Spacer(Modifier.width(14.dp))
-                        HomeCircleIconButton(
-                            icon = if (music.isPlaying) HomeIcon.PAUSE.iconVector() else HomeIcon.PLAY.iconVector(),
-                            contentDescription = if (music.isPlaying) "暂停" else "播放",
-                            filled = true,
-                            enabled = music.hasMedia && music.canPlayPause,
-                            onClick = actions::onPlayPause,
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        HomePlainIconButton(
-                            icon = HomeIcon.NEXT.iconVector(),
-                            contentDescription = "下一首",
-                            enabled = music.hasMedia && music.canSkipNext,
-                            onClick = actions::onSkipNext,
-                        )
-                        Spacer(Modifier.width(20.dp))
-                        HomePlainIconButton(
-                            icon = HomeIcon.VOLUME.iconVector(),
-                            contentDescription = if (volumeExpanded) "收起音量" else "音量",
-                            enabled = music.hasMedia && music.volumePercent >= 0,
-                            onClick = { volumeExpanded = !volumeExpanded },
-                        )
-                        if (volumeExpanded && music.hasMedia && music.volumePercent >= 0) {
-                            Spacer(Modifier.width(10.dp))
-                            HomeVolumeSlider(
-                                progress = music.volumePercent / 100f,
-                                modifier = Modifier.width(96.dp),
-                                onProgressChange = { actions.onVolumeChange((it * 100).toInt()) },
-                            )
-                        }
                     }
-                    Spacer(Modifier.height(4.dp))
                 }
             }
             Box(
                 modifier = Modifier
-                    .size(196.dp)
+                    .size(188.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(
                         Brush.linearGradient(
@@ -597,9 +610,10 @@ fun MusicCard(
                     imageVector = HomeIcon.MUSIC.iconVector(),
                     contentDescription = null,
                     tint = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier.size(92.dp),
+                    modifier = Modifier.size(84.dp),
                 )
             }
+        }
         }
     }
 }

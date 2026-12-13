@@ -204,7 +204,7 @@ fun HomePlainIconButton(
     val colors = HomeTheme.colors
     Box(
         modifier = modifier
-            .size(40.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -213,7 +213,7 @@ fun HomePlainIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (enabled) colors.textSecondary else colors.textTertiary.copy(alpha = 0.6f),
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }

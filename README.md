@@ -461,3 +461,12 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 - debug 包默认注入演示数据便于联调；`adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez demo false` 可关闭演示数据。
 
 
+
+### 首页视觉与间距（按设计稿校准）
+
+- 顶部信息条并入第一张卡：时间/日期（系统时钟，每秒刷新）、城市/天气（无信号时隐藏）、主题切换。
+- 三张卡：车辆信息（六宫格）、CarPlay（导航同步 + 手机/传输方式）、音乐；后两张用 `weight(1f)` 等高，车辆卡按内容高度。
+- 页面留白：左右 30dp、顶部 24dp、底部 40dp，卡片间距 18dp；车辆卡内边距 24/16dp，统计行高 74dp。
+- 音乐卡：`HomeCard(padding=24/20)` + 居中 `Box`，封面 188dp（随 `fillMaxHeight` 约束），播放 42dp 蓝圆、上一首/下一首/音量 36dp 无底色图标；音量默认收起，点击图标展开 2dp 细滑条（8dp 圆点）。
+- 截图对照：`docs/assets/home-dark.png`、`docs/assets/home-light.png`。
+

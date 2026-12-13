@@ -76,7 +76,12 @@ object DemoCarData {
         durationMs = 238_000L,
         volumePercent = 62,
         canPlayPause = true,
-        lyrics = listOf("我祈祷拥有一颗透明的心灵", "和会流泪的眼睛"),
+        lyrics = listOf(
+                "我祈祷拥有一颗透明的心灵",
+                "和会流泪的眼睛",
+                "给我再去相信的勇气",
+                "越过谎言去拥抱你",
+            ),
     )
 
     val locationWeatherInfo: LocationWeatherInfo = LocationWeatherInfo(

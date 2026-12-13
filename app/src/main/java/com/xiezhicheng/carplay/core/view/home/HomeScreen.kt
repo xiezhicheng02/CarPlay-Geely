@@ -61,13 +61,13 @@ fun HomeScreen(
                 )
             }
             .safeDrawingPadding()
-            .padding(horizontal = 22.dp, vertical = 10.dp),
+            .padding(start = 30.dp, top = 24.dp, end = 30.dp, bottom = 40.dp),
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             VehicleOverviewCard(
                 status = state.status,
