@@ -285,7 +285,7 @@ class AndroidSystemSource(
         val manager = mediaSessionManager ?: return
         if (!hasMediaSessionAccess()) return
         try {
-            syncMediaController(manager.getActiveSessions(null))
+            syncMediaController(manager.getActiveSessions(mediaListenerComponent()))
         } catch (e: SecurityException) {
             logMediaAccessMissing(e)
         }
@@ -305,7 +305,7 @@ class AndroidSystemSource(
         }
         try {
             manager.addOnActiveSessionsChangedListener(sessionsChangedListener, null, mainHandler)
-            syncMediaController(manager.getActiveSessions(null))
+            syncMediaController(manager.getActiveSessions(mediaListenerComponent()))
         } catch (e: SecurityException) {
             logMediaAccessMissing(e)
         } catch (e: Exception) {
@@ -326,7 +326,8 @@ class AndroidSystemSource(
         val playing = candidates.firstOrNull { isPlaying(it) }
         val keepCurrent = current?.takeIf { old -> candidates.any { it.sessionToken == old.sessionToken } }
         val paused = candidates.firstOrNull { playStateOf(it) == BluetoothPlayState.PAUSED }
-        val chosen = playing ?: keepCurrent ?: paused
+        val withMetadata = candidates.firstOrNull { runCatching { it.metadata != null }.getOrDefault(false) }
+        val chosen = playing ?: keepCurrent ?: paused ?: withMetadata
 
         if (chosen?.sessionToken == current?.sessionToken) {
             // 同一个会话：只刷新元数据/状态，不重复注册回调
@@ -405,6 +406,21 @@ class AndroidSystemSource(
             ?: ""
         val album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
 
+        val playback = runCatching { controller.playbackState }.getOrNull()
+        val durationMs = runCatching {
+            metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
+        }.getOrDefault(-1L)
+        val positionMs = playback?.position?.takeIf { it >= 0L } ?: -1L
+        val speed = playback?.playbackSpeed?.takeIf { it > 0f } ?: 1f
+        val volume = currentMediaVolumePercent()
+        val actions = playback?.actions ?: 0L
+        val canPlayPause = actions and (
+            PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE
+            ) != 0L
+        val canSkipNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
+        val canSkipPrevious = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L
+        val canSeek = actions and PlaybackState.ACTION_SEEK_TO != 0L
+
         carSystemMutableFlow.update { old ->
             old.copy(
                 bluetoothMediaInfo = mergeMediaMetadata(
@@ -413,9 +429,29 @@ class AndroidSystemSource(
                     artist = artist,
                     album = album,
                     playState = playState
+                ).copy(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    volumePercent = volume,
+                    playbackSpeed = speed,
+                    positionUpdatedAtMs = if (positionMs >= 0L) System.currentTimeMillis() else 0L,
+                    canPlayPause = canPlayPause,
+                    canSkipNext = canSkipNext,
+                    canSkipPrevious = canSkipPrevious,
+                    canSeek = canSeek,
                 )
             )
         }
+    }
+
+    private fun mediaListenerComponent(): ComponentName =
+        ComponentName(app, MediaNotificationListenerService::class.java)
+
+    private fun currentMediaVolumePercent(): Int {
+        val audio = app.getSystemService(AudioManager::class.java) ?: return -1
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return -1
+        return (audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / max).roundToInt()
     }
 
     /** A2DP 兜底：只更新播放状态，保留已有标题（若有） */

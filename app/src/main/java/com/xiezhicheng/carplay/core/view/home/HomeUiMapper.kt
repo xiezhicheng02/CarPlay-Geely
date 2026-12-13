@@ -69,6 +69,7 @@ object HomeUiMapper {
                 wirelessReady = wirelessReady,
             ),
             music = mapMusic(
+                nowMs = effectiveNowMs,
                 connected = connected,
                 carPlayAudio = carPlay.carPlayAudioInfo,
                 bluetoothMedia = carSystem.bluetoothMediaInfo,
@@ -205,7 +206,19 @@ object HomeUiMapper {
         )
     }
 
+    /** 两次 MediaSession 回调之间按播放速率插值，避免进度条卡住。 */
+    private fun bluetoothPositionMs(media: BluetoothMediaInfo, nowMs: Long): Long {
+        val base = media.positionMs
+        if (base < 0L) return base
+        if (media.playState != BluetoothPlayState.PLAYING) return base
+        if (media.positionUpdatedAtMs <= 0L) return base
+        val elapsed = (nowMs - media.positionUpdatedAtMs).coerceAtLeast(0L)
+        val interpolated = base + (elapsed * media.playbackSpeed).toLong()
+        return if (media.durationMs > 0L) interpolated.coerceAtMost(media.durationMs) else interpolated
+    }
+
     private fun mapMusic(
+        nowMs: Long,
         connected: Boolean,
         carPlayAudio: CarPlayAudioInfo,
         bluetoothMedia: BluetoothMediaInfo,
@@ -239,13 +252,13 @@ object HomeUiMapper {
                 artist = bluetoothMedia.artist,
                 album = bluetoothMedia.album,
                 isPlaying = bluetoothMedia.playState == BluetoothPlayState.PLAYING,
-                positionMs = bluetoothMedia.positionMs,
+                positionMs = bluetoothPositionMs(bluetoothMedia, nowMs),
                 durationMs = bluetoothMedia.durationMs,
                 volumePercent = bluetoothMedia.volumePercent,
                 canPlayPause = bluetoothMedia.canPlayPause,
-                canSkipNext = false,
-                canSkipPrevious = false,
-                canSeek = false,
+                canSkipNext = bluetoothMedia.canSkipNext,
+                canSkipPrevious = bluetoothMedia.canSkipPrevious,
+                canSeek = bluetoothMedia.canSeek,
                 mediaAccessGranted = true,
                 lyrics = bluetoothMedia.lyrics,
             )

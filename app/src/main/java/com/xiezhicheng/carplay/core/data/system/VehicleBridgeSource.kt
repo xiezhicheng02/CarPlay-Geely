@@ -47,18 +47,29 @@ class VehicleBridgeSource(
     fun startObserve() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
+            var consecutiveFailures = 0
             while (isActive) {
                 runCatching { pollOnce() }
-                    .onSuccess { lastErrorMessage = null }
+                    .onSuccess {
+                        consecutiveFailures = 0
+                        lastErrorMessage = null
+                    }
                     .onFailure { error ->
+                        consecutiveFailures += 1
                         val message = error.message ?: error.javaClass.simpleName
                         if (message != lastErrorMessage) {
                             Log.w(TAG, "vehicle bridge unavailable: $message")
                             lastErrorMessage = message
                         }
-                        onVehicleBridgeDisconnect()
+                        if (consecutiveFailures == 1) onVehicleBridgeDisconnect()
                     }
-                delay(POLL_INTERVAL_MS.milliseconds)
+                val backoff = if (consecutiveFailures == 0) {
+                    POLL_INTERVAL_MS
+                } else {
+                    (POLL_INTERVAL_MS shl (consecutiveFailures - 1).coerceAtMost(4))
+                        .coerceAtMost(MAX_BACKOFF_MS)
+                }
+                delay(backoff.milliseconds)
             }
         }
     }
@@ -120,6 +131,7 @@ class VehicleBridgeSource(
     }
 
     private companion object {
+        const val MAX_BACKOFF_MS = 60_000L
         const val TAG = "VehicleBridgeSource"
         const val POLL_INTERVAL_MS = 3_000L
         const val READ_OK = "READ_OK"

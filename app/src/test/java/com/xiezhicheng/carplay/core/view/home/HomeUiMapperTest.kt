@@ -115,4 +115,48 @@ class HomeUiMapperTest {
         assertTrue(state.carPlay.wirelessReady)
         assertEquals(10, state.vehicle.stats.size)
     }
+
+    @Test
+    fun `playing bluetooth media interpolates progress between session updates`() {
+        val media = BluetoothMediaInfo(
+            title = "野神",
+            artist = "Eon",
+            playState = BluetoothPlayState.PLAYING,
+            positionMs = 10_000L,
+            durationMs = 200_000L,
+            positionUpdatedAtMs = now - 5_000L,
+            playbackSpeed = 1f,
+        )
+        val state = HomeUiMapper.map(
+            carSystem = CarSystemInfo(bluetoothMediaInfo = media),
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+
+        assertEquals(15_000L, state.music.positionMs)
+        assertTrue(state.music.isPlaying)
+    }
+
+    @Test
+    fun `paused bluetooth media keeps the reported position`() {
+        val media = BluetoothMediaInfo(
+            title = "野神",
+            artist = "Eon",
+            playState = BluetoothPlayState.PAUSED,
+            positionMs = 10_000L,
+            durationMs = 200_000L,
+            positionUpdatedAtMs = now - 5_000L,
+            playbackSpeed = 1f,
+        )
+        val state = HomeUiMapper.map(
+            carSystem = CarSystemInfo(bluetoothMediaInfo = media),
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+
+        assertEquals(10_000L, state.music.positionMs)
+        assertFalse(state.music.isPlaying)
+    }
 }

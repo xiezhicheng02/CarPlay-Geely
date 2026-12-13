@@ -43,8 +43,17 @@ data class BluetoothMediaInfo(
     val durationMs: Long = -1,
     /** 车机媒体音量 0..100；-1 未知 */
     val volumePercent: Int = -1,
+    /** 播放速率（1.0 常速），用于两次状态回调之间插值进度 */
+    val playbackSpeed: Float = 1f,
+    /** positionMs 采样时的墙钟时间（ms）；0 表示未知 */
+    val positionUpdatedAtMs: Long = 0L,
     /** 媒体控制器是否可暂停/继续（决定播放按钮可用性） */
     val canPlayPause: Boolean = false,
+    /** 是否可切到下一首 / 上一首 */
+    val canSkipNext: Boolean = false,
+    val canSkipPrevious: Boolean = false,
+    /** 是否可拖动进度 */
+    val canSeek: Boolean = false,
     /** 可选歌词行（部分车机播放器会给出，可能为空） */
     val lyrics: List<String> = emptyList()
 ) {

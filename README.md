@@ -363,6 +363,16 @@ adb shell dumpsys media_session | findstr /i "package= state="
 
 未授权时 `AndroidSystemSource` 会降级为 A2DP Sink 广播（只有“播放中/未播放”，没有歌名），不会 crash。
 
+读取到的字段（见 `BluetoothMediaInfo` / `MusicUi`）：
+
+- 标题 / 歌手 / 专辑：`MediaMetadata.METADATA_KEY_DISPLAY_TITLE / DISPLAY_SUBTITLE / ALBUM`；
+- 播放状态与可操作项：`PlaybackState.state`、`actions`（播放/暂停、上一首/下一首、拖动进度）；
+- 进度 / 时长 / 倍速：`PlaybackState.position`、`METADATA_KEY_DURATION`、`PlaybackState.playbackSpeed`；
+  两次状态回调之间 `HomeUiMapper` 按倍速插值，进度条不会卡住；
+- 音量：`AudioManager.STREAM_MUSIC` 当前百分比，拖动音量条直接改系统媒体音量。
+
+车机上常见播放器（QQ 音乐、小米音乐、网易云）都通过 MediaSession 暴露上述信息；小米 MIUI 还需在“应用信息 → 自启动/后台弹出界面”允许 CarPlay-Geely，否则进程被冻结后不再收到会话回调。
+
 ---
 
 ## 机检命令
