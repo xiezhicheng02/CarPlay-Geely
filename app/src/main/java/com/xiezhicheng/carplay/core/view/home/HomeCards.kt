@@ -623,7 +623,11 @@ fun MusicCard(
                 var controlRowWidthPx by remember { mutableIntStateOf(0) }
                 val density = LocalDensity.current
                 Box(
-                    modifier = Modifier.fillMaxWidth(),
+                    // 固定高度：音量滑条（Material Slider 触摸高度 48dp）出现/消失不再改变这一行高度，
+                    // 从而不会把上方的进度条、歌词区顶上去。
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(
