@@ -12,13 +12,34 @@
 |---|---|
 | 工程状态 | 可编译：`:app:assembleDebug`、`:vehicle-api:assembleDebug`、`:vehicle-bridge:assembleDebug`、`:app:lintDebug` 通过 |
 | 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡）、`core/vm/home` 首页 ViewModel |
-| 未开始 | `feature/*` 各屏、`navigation`、设计系统组件与品牌色、协议栈接入 |
+| 下一步 | **2026-12-14 起接入 CarPlay 实时投屏**（USB 有线优先，计划见「路线图：CarPlay 实时接入」）；`feature/*` 各屏与 `navigation` 随实车联调补齐 |
 
 首页按设计稿实现（`core/view/home`）：**顶部信息已并入车辆信息卡**（首行是大号时钟 + 星期·日期 + 真实位置/天气 + 亮暗切换），其下默认展示 **3 列 × 2 项** 车辆统计（车速/转速、剩余续航/平均油耗、总里程/车窗为第 1 页，左右滑动查看空调/灯光/胎压/车门），位置/天气来自 `LocationWeatherSource`（Geocoder + Open-Meteo，需定位权限）；CarPlay 卡与媒体卡各占剩余高度的一半。媒体卡的标题/歌手/歌词、进度与控制按钮居中；播放键为蓝色圆形按钮，上一首/下一首/音量用无底色图标（与设计稿一致）；音量默认收起，点击后在控制行内展开一条 2dp 细滑条（8dp 小圆点指示进度）；页面背景由 `drawBehind` 绘制竖向渐变与光晕，窗口 inset 交给 `safeDrawingPadding()`，避免遮挡系统状态栏。三张卡片均为自适应高度，不再使用固定 `heightIn(min=…)`。亮/暗效果见 `docs/screenshots/home-light.png`、`docs/screenshots/home-dark.png`。
 
 > 适配说明：布局以 720×960dp 车机竖屏为设计基准，`HomeScreen` 按屏宽等比缩放 `LocalDensity`（≤1.0）；手机等窄屏会整体等比缩小并居中显示，避免固定 dp 造成错位。
 
 > 联调提示：debug 包会通过 `core/data/demo/DemoCarData` 把缺失的车辆/媒体字段补成样例值（真实字段优先），release 构建不注入；用于在没有车桥/媒体源时预览完整设计稿。
+
+---
+
+## 能力矩阵（当前）
+
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| 首页（车辆卡 + CarPlay 卡 + 媒体卡） | ✅ 已完成 | 亮/暗双主题、3 列车辆统计分页、车机 720×960dp 基准等比缩放 |
+| 车辆数据 | ✅ 已接通（FX11） | 经 `vehicle-bridge` AIDL；无数据时显示占位，debug 用演示数据 |
+| 媒体信息（未连手机） | ✅ 已完成 | MediaSession（需通知使用权）+ A2DP 兜底；标题/歌手/专辑/封面/进度/播放控制/音量 |
+| 位置与天气 | ✅ 已完成 | Geocoder + Open-Meteo（需定位权限，失败显示 `--`） |
+| 设置页 | ⏳ 未开始 | 显示/声音/连接三组，随实车联调补齐 |
+| CarPlay 实时投屏 | ⏳ 未接入 | 计划 2026-12-14 起按下方路线图推进 |
+| 无线 CarPlay / 车机仪表投送 / 方向盘按键 | ⏳ 未开始 | 复用 DiPlay 的实现，见路线图 P3–P6 |
+
+### 已知限制
+
+- **歌词**：`MediaSession` 不提供歌词，QQ/网易等放在私有通道；当前无来源时隐藏歌词区。需要歌词须接开放平台歌词接口。
+- **CarPlay 实时**：项目当前只包含 UI 与数据层，协议栈需从 xcertplay `:engine` 以 AAR 接入（见「与 xcertplay 的关系」）。
+- **车桥依赖**：`vehicle-bridge` 是独立 APK，需先安装并授权绑定，否则车辆卡显示“未连接”。
+- **平台差异**：厂商锁后台/省电策略会导致通知使用权、定位、媒体回调失效，需在车机设置里加自启动/白名单。
 
 ---
 
@@ -405,16 +426,52 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 ---
 
-## 路线图
+## 路线图：CarPlay 实时接入（2026-12-14 起）
 
-1. **`core/view/design`**：换品牌色板、字号层级、`Dimens.kt`（间距/圆角/触控区），关闭 `dynamicColor`。
-2. ~~`feature/home` 首页~~：已落到 `core/view/home`（顶部状态 + 车辆卡 + CarPlay 卡 + 媒体卡，真实数据、亮暗主题）；已连接面板待设计图细化。
-3. **`feature/settings`**：显示（主题、亮度）、声音（系统音量、提示音）两组；音量直接读写系统，不做本地缓存。
-4. **`feature/wizard`**：无线连接三步向导（选择手机 → 网络方式 → 连接进度）。
-5. **`feature/usb`**：USB 接入页。
-6. **`navigation`**：第二屏稳定后引入路由/返回栈；两屏阶段可先 `if/else`。
-7. **数据源接真数据**：`AndroidSystemSource` 屏幕/定位/媒体（MediaSession + A2DP 兜底）已覆盖，剩余屏幕亮度；`CarPlayProtocolSource` 由协议栈回调；`VehicleBridgeSource` 绑定厂商 AIDL。
-8. **性能与验收**：竖屏 1440x1920 与横屏布局、夜间/白天两套截图、冷启动时间。
+> 目标：**明天开始接入 CarPlay 实时投屏**，先走 USB 有线最小闭环，再补无线、音频、触控与首页联动。
+> 协议栈不拷贝源码，从 xcertplay 的 `:engine` 以 AAR 接入（构建命令见「与 xcertplay 的关系」）。
+
+### D1（2026-12-14）：USB 有线实时投屏最小闭环
+
+1. 发布并接入 `:engine` AAR：`./gradlew :engine:publishToMavenLocal`，本项目加 `mavenLocal()` + `implementation("com.shilapi:xcertplay-engine:<version>")`；
+2. 新建 `core/data/protocol/CarPlayProtocolSource` 接口 + `XcertplayCarPlaySource` 实现：暴露连接状态、视频帧、音频格式、触控/按键事件；
+3. 首页 CarPlay 卡接真实状态（未连接/连接中/已连接/失败），「连接」按钮走 USB 会话启动；
+4. 新增 `core/view/carplay/CarPlaySurfaceActivity`：全屏 `SurfaceView` 渲染 engine 解码帧，返回键回首页；
+5. 音频走 `AudioTrack`（48kHz/16bit/立体声），申请音频焦点；
+6. D1 验收：iPhone 插 USB → 首页显示「已连接」→ 进入投屏画面 ≥30fps → 车机出声 → 触控可用 → 拔线回首页并能重连。
+
+### 阶段计划
+
+| 阶段 | 时间 | 内容 | 验收标准 |
+|---|---|---|---|
+| P0 | D1 | engine AAR、协议源、首页状态、USB 会话启动 | 见 D1 验收 |
+| P1 | D2 | 视频渲染：H.264/HEVC、分辨率/DPI 自适应、Surface 生命周期、旋转重建 | 1080p60 稳定 ≥30fps，无花屏/绿屏 |
+| P2 | D3 | 音频输出与触控回传：AudioTrack、音频焦点/duck、多指触控坐标映射 | 音画同步；点击/滑动与手机一致 |
+| P3 | D4 | 无线 CarPlay：蓝牙配对 + iAP2 握手 + Wi-Fi Direct/热点、自动重连 | 无线连接成功率 ≥90%，断连自动恢复 |
+| P4 | D5 | 首页联动：CarPlay 媒体接管音乐卡、导航预览（剩余距离/下个路口）、会话时长/电量 | 卡片数据与车机状态实时一致 |
+| P5 | D6 | 稳定性：来电打断、息屏/后台、崩溃恢复、冷启动 ≤2s | 连续 2 小时压力测试无崩溃/黑屏 |
+| P6 | D7 | 实车回归：KX11 / 博越L，竖屏 1440×1920、昼夜、温升与功耗 | 实车验收清单全绿 |
+
+### 技术方案要点
+
+- **接口隔离**：UI/ViewModel 只依赖 `CarPlayProtocolSource`；`XcertplayCarPlaySource` 是唯一允许 import engine 的地方。
+- **渲染**：engine 将解码帧写入 `Surface`（`SurfaceView`），Activity 全屏、`setKeepScreenOn`、`hideSystemBars`；配置变化/旋转重建 Surface。
+- **音频**：`AudioTrack` 输出 PCM；收到导航播报请求时降低 CarPlay 音量（duck），结束恢复；音频路由（扬声器/蓝牙/头枕）后续在设置页提供。
+- **触控**：`MotionEvent` 按视频分辨率/显示区域缩放后交给 engine（`TouchInjector`），支持单指/多指与长按。
+- **复用**：`CarPlayController`、视频解码/覆盖层、`CarPlayMediaKeys`、方向盘按键服务等来自 engine/DiPlay，不复制源码。
+- **权限**：USB Host/设备权限、麦克风（Siri）、通知使用权（媒体元数据）；首次插入 USB 需允许。
+
+### 风险与回退
+
+- **证书/MFi**：AirPlay 证书随 AAR/`assets` 携带，签名校验失败会握手失败；回退方案：沿用 DiPlay 的证书与 `EngineBootstrap` 初始化。
+- **车机 USB**：KX11 部分口仅充电；需要开启 USB 调试/文件传输或换数据口，首次插入必须允许 USB 权限弹窗。
+- **性能**：软解 1080p60 HEVC 可能掉帧，回退 H.264 或降分辨率；后续可评估硬件解码。
+- **音频路由**：部分车机默认走蓝牙/外置功放，需增加输出通道设置。
+- **后台限制**：车机/手机厂商省电策略会杀服务，需引导加入白名单并做断线重连。
+
+### D8+ 后续
+
+- 无线 CarPlay 完整链路、副驾屏/仪表投送、方向盘按键映射、设置页接入 CarPlay 项、诊断日志与一键上报；歌词按开放平台接口单独排期。
 
 ---
 
