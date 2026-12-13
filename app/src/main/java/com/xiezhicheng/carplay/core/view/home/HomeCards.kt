@@ -3,6 +3,7 @@ package com.xiezhicheng.carplay.core.view.home
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -142,6 +143,7 @@ private fun ThemePill(themeMode: ThemeMode, onToggleTheme: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surfaceElevated)
+            .border(1.dp, colors.divider, RoundedCornerShape(20.dp))
             .clickable(onClick = onToggleTheme)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -374,29 +376,57 @@ private fun NavSyncPanel(nav: NavSyncUi, modifier: Modifier = Modifier) {
             Text(text = "导航同步 · 仪表屏副屏预览", color = colors.textTertiary, fontSize = 12.sp)
         }
         Spacer(Modifier.weight(1f))
-        if (nav.synced) {
-            Text(text = nav.title, color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            Text(text = nav.hint, color = colors.textSecondary, fontSize = 13.sp)
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.surfaceElevated),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = HomeIcon.SYNC.iconVector(),
-                    contentDescription = null,
-                    tint = colors.textTertiary,
-                    modifier = Modifier.size(20.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (nav.synced) {
+                Text(
+                    text = nav.title,
+                    color = colors.textPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = nav.hint,
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.surfaceElevated),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = HomeIcon.SYNC.iconVector(),
+                        contentDescription = null,
+                        tint = colors.textTertiary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = nav.title,
+                    color = colors.textPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = nav.hint,
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            Text(text = nav.title, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            Text(text = nav.hint, color = colors.textSecondary, fontSize = 13.sp, lineHeight = 20.sp)
         }
         Spacer(Modifier.weight(1f))
     }
