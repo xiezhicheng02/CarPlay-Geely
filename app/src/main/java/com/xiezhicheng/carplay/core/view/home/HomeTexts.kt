@@ -23,6 +23,12 @@ object HomeTexts {
 
     // region 顶部时间
 
+    /** 日出/日落数据未就绪时的回退：06:00 之前或 18:00 之后视为夜间。 */
+    fun fallbackNight(nowMs: Long): Boolean {
+        val hour = Calendar.getInstance(zh).apply { timeInMillis = nowMs }.get(Calendar.HOUR_OF_DAY)
+        return hour < 6 || hour >= 18
+    }
+
     fun clock(nowMs: Long): String =
         SimpleDateFormat("HH:mm", zh).format(Date(nowMs))
 

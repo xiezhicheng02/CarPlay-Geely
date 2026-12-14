@@ -47,12 +47,13 @@ private fun darkScheme(c: CarPlayGeelyColors) = darkColorScheme(
 @Composable
 fun CarPlayGeelyTheme(
     themeMode: ThemeMode = ThemeMode.AUTO,
+    autoDark: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
-        ThemeMode.AUTO -> isSystemInDarkTheme()
+        ThemeMode.AUTO -> autoDark
     }
     val colors = remember(dark) { if (dark) DarkHomeColors else LightHomeColors }
     val scheme = remember(dark) { if (dark) darkScheme(colors) else lightScheme(colors) }

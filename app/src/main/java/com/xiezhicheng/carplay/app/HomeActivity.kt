@@ -68,9 +68,9 @@ class HomeActivity : ComponentActivity(), HomeActions {
             val dark = when (themeMode) {
                 com.xiezhicheng.carplay.core.model.ThemeMode.DARK -> true
                 com.xiezhicheng.carplay.core.model.ThemeMode.LIGHT -> false
-                com.xiezhicheng.carplay.core.model.ThemeMode.AUTO -> isSystemInDarkTheme()
+                com.xiezhicheng.carplay.core.model.ThemeMode.AUTO -> state.status.autoNight
             }
-            CarPlayGeelyTheme(themeMode = themeMode) {
+            CarPlayGeelyTheme(themeMode = themeMode, autoDark = state.status.autoNight) {
                 HomeScreen(
                     state = state,
                     actions = this@HomeActivity,

@@ -26,7 +26,8 @@
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
-| 首页（车辆卡 + CarPlay 卡 + 媒体卡） | ✅ 已完成 | 亮/暗双主题、3 列车辆统计分页、车机 720×960dp 基准等比缩放 |
+| 首页（车辆卡 + CarPlay 卡 + 媒体卡） | ✅ 已完成 | 亮/暗双主题（默认按当日日出/日落自动判定，手动切换仅本次运行生效）、3 列车辆统计分页、车机 720×960dp 基准等比缩放 |
+| 主题昼夜判定 | ✅ 已完成 | 定位成功后取 Open-Meteo `daily.sunrise/sunset`（`timeformat=unixtime`）；日出前/日落后为夜间，数据未就绪回退 06:00–18:00；每次打开应用重新判定 |
 | 车辆数据 | ✅ 已接通（FX11） | 经 `vehicle-bridge` AIDL；无数据时显示占位，debug 用演示数据 |
 | 媒体信息（未连手机） | ✅ 已完成 | MediaSession（需通知使用权）+ A2DP 兜底；标题/歌手/专辑/封面/进度/播放控制/音量 |
 | 位置与天气 | ✅ 已完成 | Geocoder + Open-Meteo（需定位权限，失败显示 `--`） |
@@ -93,7 +94,7 @@ CarPlayGeely/
 │       │   │   └── view/design/            设计系统骨架
 │       │   │       ├── Color.kt            色板（当前仍是 Material 模板色，待换品牌色）
 │       │   │       ├── Type.kt             字体（当前仍是 Material 默认 bodyLarge）
-│       │   │       └── Theme.kt            CarPlayGeelyTheme（当前 dynamicColor = true，待关）
+│       │   │       └── Theme.kt            CarPlayGeelyTheme（亮/暗双主题；AUTO 按日出/日落自动判定）
 │       │   │
 │       │   └── ...                         feature/*、navigation/* 尚未创建
 │       │

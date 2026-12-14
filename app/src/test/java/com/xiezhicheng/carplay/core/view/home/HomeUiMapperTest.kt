@@ -9,6 +9,7 @@ import com.xiezhicheng.carplay.core.model.CarPlayConnectionType
 import com.xiezhicheng.carplay.core.model.CarPlayInfo
 import com.xiezhicheng.carplay.core.model.CarPlayPhoneInfo
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
+import com.xiezhicheng.carplay.core.model.LocationWeatherInfo
 import com.xiezhicheng.carplay.core.model.PlayState
 import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
@@ -16,6 +17,8 @@ import com.xiezhicheng.carplay.core.model.VehicleState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import java.time.Instant
+import java.time.ZoneId
 import org.junit.Test
 
 class HomeUiMapperTest {
@@ -97,7 +100,6 @@ class HomeUiMapperTest {
         val state = HomeUiMapper.map(
             carSystem = carSystem,
             settings = SettingInfo(
-                themeMode = ThemeMode.DARK,
                 bluetoothDeviceInfo = BluetoothDeviceInfo(
                     macAddress = "AA:BB:CC:DD:EE:FF",
                     deviceName = "iPhone 15 Pro",
@@ -108,7 +110,7 @@ class HomeUiMapperTest {
             mediaAccessGranted = true,
         )
 
-        assertEquals(ThemeMode.DARK, state.status.themeMode)
+        assertEquals(ThemeMode.AUTO, state.status.themeMode)
         assertTrue(state.music.hasMedia)
         assertEquals("晴天", state.music.title)
         assertEquals(62, state.music.volumePercent)
@@ -158,5 +160,90 @@ class HomeUiMapperTest {
 
         assertEquals(10_000L, state.music.positionMs)
         assertFalse(state.music.isPlaying)
+    }
+
+    @Test
+    fun `auto theme is night before sunrise and after sunset`() {
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        fun at(hour: Int, minute: Int) =
+            today.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+
+        val info = LocationWeatherInfo(cityName = "宁波", sunriseMs = at(6, 30), sunsetMs = at(18, 40))
+        fun autoNightAt(ms: Long) = HomeUiMapper.map(
+            carSystem = CarSystemInfo(locationWeatherInfo = info),
+            settings = SettingInfo(themeMode = ThemeMode.AUTO),
+            nowMs = ms,
+            mediaAccessGranted = true,
+        ).status.autoNight
+
+        assertTrue(autoNightAt(at(5, 0)))
+        assertFalse(autoNightAt(at(12, 0)))
+        assertTrue(autoNightAt(at(19, 0)))
+    }
+
+    @Test
+    fun `auto theme falls back to six to eighteen without sun times`() {
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        fun at(hour: Int, minute: Int) =
+            today.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+
+        fun autoNightAt(ms: Long) = HomeUiMapper.map(
+            carSystem = CarSystemInfo(),
+            settings = SettingInfo(themeMode = ThemeMode.AUTO),
+            nowMs = ms,
+            mediaAccessGranted = true,
+        ).status.autoNight
+
+        assertTrue(autoNightAt(at(5, 0)))
+        assertFalse(autoNightAt(at(12, 0)))
+        assertTrue(autoNightAt(at(19, 0)))
+    }
+
+    @Test
+    fun `manual theme override ignores sun times`() {
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        fun at(hour: Int, minute: Int) =
+            today.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+
+        val info = LocationWeatherInfo(cityName = "宁波", sunriseMs = at(6, 30), sunsetMs = at(18, 40))
+        val light = HomeUiMapper.map(
+            carSystem = CarSystemInfo(locationWeatherInfo = info),
+            settings = SettingInfo(),
+            nowMs = at(23, 0),
+            mediaAccessGranted = true,
+            themeModeOverride = ThemeMode.LIGHT,
+        ).status
+        val dark = HomeUiMapper.map(
+            carSystem = CarSystemInfo(locationWeatherInfo = info),
+            settings = SettingInfo(),
+            nowMs = at(12, 0),
+            mediaAccessGranted = true,
+            themeModeOverride = ThemeMode.DARK,
+        ).status
+
+        assertEquals(ThemeMode.LIGHT, light.themeMode)
+        assertEquals(ThemeMode.DARK, dark.themeMode)
+    }
+
+    @Test
+    fun `stored manual theme does not lock the next launch`() {
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        fun at(hour: Int, minute: Int) =
+            today.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+
+        val info = LocationWeatherInfo(cityName = "宁波", sunriseMs = at(6, 30), sunsetMs = at(18, 40))
+        val night = HomeUiMapper.map(
+            carSystem = CarSystemInfo(locationWeatherInfo = info),
+            settings = SettingInfo(themeMode = ThemeMode.LIGHT),
+            nowMs = at(23, 0),
+            mediaAccessGranted = true,
+        ).status
+
+        assertEquals(ThemeMode.AUTO, night.themeMode)
+        assertTrue(night.autoNight)
     }
 }

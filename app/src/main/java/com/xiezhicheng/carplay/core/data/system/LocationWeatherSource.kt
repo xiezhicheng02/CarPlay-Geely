@@ -63,9 +63,11 @@ class LocationWeatherSource(
                         latitude = latitude,
                         longitude = longitude,
                         cityName = cityName ?: old.locationWeatherInfo.cityName,
-                        weatherDesc = weather?.first ?: old.locationWeatherInfo.weatherDesc,
-                        temperature = weather?.second ?: old.locationWeatherInfo.temperature,
-                        weatherIconKey = weather?.third ?: old.locationWeatherInfo.weatherIconKey,
+                        weatherDesc = weather?.desc ?: old.locationWeatherInfo.weatherDesc,
+                        temperature = weather?.temperature ?: old.locationWeatherInfo.temperature,
+                        weatherIconKey = weather?.iconKey ?: old.locationWeatherInfo.weatherIconKey,
+                        sunriseMs = weather?.sunriseMs?.takeIf { it > 0 } ?: old.locationWeatherInfo.sunriseMs,
+                        sunsetMs = weather?.sunsetMs?.takeIf { it > 0 } ?: old.locationWeatherInfo.sunsetMs,
                     ),
                 )
             }
@@ -91,11 +93,20 @@ class LocationWeatherSource(
         }
     }
 
-    /** @return Triple(中文天气, 温度, WMO code) */
-    private fun fetchWeather(latitude: Double, longitude: Double): Triple<String, Float, String>? {
+    private data class WeatherData(
+        val desc: String,
+        val temperature: Float,
+        val iconKey: String,
+        val sunriseMs: Long,
+        val sunsetMs: Long,
+    )
+
+    /** 查询当前天气 + 当日日出/日落。 */
+    private fun fetchWeather(latitude: Double, longitude: Double): WeatherData? {
         val url = URL(
             "https://api.open-meteo.com/v1/forecast?latitude=$latitude&longitude=$longitude" +
-                "&current=temperature_2m,weather_code&timezone=auto"
+                "&current=temperature_2m,weather_code&daily=sunrise,sunset&forecast_days=1&timezone=auto" +
+                "&timeformat=unixtime"
         )
         var connection: HttpURLConnection? = null
         return try {
@@ -110,10 +121,20 @@ class LocationWeatherSource(
             }
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             val current = JSONObject(body).getJSONObject("current")
+            val root = JSONObject(body)
             val code = current.optInt("weather_code", -1)
             val temp = current.optDouble("temperature_2m", Double.NaN).toFloat()
             if (temp.isNaN()) return null
-            Triple(weatherText(code), temp, code.toString())
+            val daily = root.optJSONObject("daily")
+            val sunriseMs = parseEpochSeconds(daily?.optJSONArray("sunrise")?.optLong(0, -1L) ?: -1L)
+            val sunsetMs = parseEpochSeconds(daily?.optJSONArray("sunset")?.optLong(0, -1L) ?: -1L)
+            WeatherData(
+                desc = weatherText(code),
+                temperature = temp,
+                iconKey = code.toString(),
+                sunriseMs = sunriseMs,
+                sunsetMs = sunsetMs,
+            )
         } catch (e: Exception) {
             warnOnce("天气请求失败: ${e.message}", e)
             null
@@ -121,6 +142,10 @@ class LocationWeatherSource(
             connection?.disconnect()
         }
     }
+
+    /** Open-Meteo `timeformat=unixtime` 返回 UTC 秒；转成毫秒并拒绝无效值。 */
+    private fun parseEpochSeconds(seconds: Long): Long =
+        if (seconds in 1_000_000_000L..4_000_000_000L) seconds * 1000L else -1L
 
     private fun warnOnce(message: String, error: Throwable?) {
         val now = System.currentTimeMillis()

@@ -127,17 +127,17 @@ fun HomeStatusBar(
             }
             Spacer(Modifier.width(18.dp))
         }
-        ThemePill(themeMode = status.themeMode, onToggleTheme = onToggleTheme)
+        ThemePill(themeMode = status.themeMode, autoNight = status.autoNight, onToggleTheme = onToggleTheme)
     }
 }
 
 @Composable
-private fun ThemePill(themeMode: ThemeMode, onToggleTheme: () -> Unit) {
+private fun ThemePill(themeMode: ThemeMode, autoNight: Boolean, onToggleTheme: () -> Unit) {
     val colors = HomeTheme.colors
     val label = when (themeMode) {
         ThemeMode.LIGHT -> "白天"
         ThemeMode.DARK -> "夜间"
-        ThemeMode.AUTO -> if (androidx.compose.foundation.isSystemInDarkTheme()) "夜间" else "白天"
+        ThemeMode.AUTO -> if (autoNight) "夜间" else "白天"
     }
     Row(
         modifier = Modifier

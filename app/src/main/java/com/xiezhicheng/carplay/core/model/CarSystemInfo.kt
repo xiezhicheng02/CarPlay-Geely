@@ -341,6 +341,9 @@ data class LocationWeatherInfo(
     val tempMax: Float? = null,
     val humidity: Int = -1,
     val weatherIconKey: String? = null,
+    /** 当日日出/日落（本地时间戳 ms），-1 表示未知 */
+    val sunriseMs: Long = -1,
+    val sunsetMs: Long = -1,
     // 节日
     val festivalName: String? = null
 ) {

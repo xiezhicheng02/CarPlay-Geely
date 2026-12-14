@@ -38,6 +38,8 @@ data class StatusUi(
     val weatherText: String = "",
     val temperatureText: String = "",
     val themeMode: ThemeMode = ThemeMode.AUTO,
+    /** AUTO 模式下按日出/日落判定的结果：true 表示当前应按夜间显示 */
+    val autoNight: Boolean = false,
 )
 
 /** 车辆概览（6 个指标格）。 */

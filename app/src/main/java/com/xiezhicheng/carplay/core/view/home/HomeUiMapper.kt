@@ -11,12 +11,15 @@ import com.xiezhicheng.carplay.core.model.GearPosition
 import com.xiezhicheng.carplay.core.model.Lights
 import com.xiezhicheng.carplay.core.model.PlayState
 import com.xiezhicheng.carplay.core.model.RadarDistances
+import com.xiezhicheng.carplay.core.model.ThemeMode
 import com.xiezhicheng.carplay.core.model.TirePressures
 import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.VehicleState
 import com.xiezhicheng.carplay.core.model.Windows
 import com.xiezhicheng.carplay.core.view.design.HomeIcon
 import com.xiezhicheng.carplay.core.view.design.components.VehicleStatUi
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * CarSystemInfo + SettingInfo -> HomeUiState。
@@ -43,6 +46,8 @@ object HomeUiMapper {
         settings: SettingInfo,
         nowMs: Long,
         mediaAccessGranted: Boolean,
+        /** 当前会话内手动切换的主题；null 表示跟随日出/日落。 */
+        themeModeOverride: ThemeMode? = null,
     ): HomeUiState {
         val effectiveNowMs = if (nowMs > 0L) nowMs else System.currentTimeMillis()
         val vehicle = carSystem.vehicleState
@@ -55,7 +60,7 @@ object HomeUiMapper {
             settings.bluetoothDeviceInfo.deviceName.isNotBlank()
 
         return HomeUiState(
-            status = mapStatus(carSystem, settings, effectiveNowMs),
+            status = mapStatus(carSystem, effectiveNowMs, themeModeOverride),
             vehicle = VehicleOverviewUi(
                 stats = mapVehicleStats(vehicle),
                 hasData = vehicle.hasAnySignal(),
@@ -80,10 +85,11 @@ object HomeUiMapper {
 
     private fun mapStatus(
         carSystem: CarSystemInfo,
-        settings: SettingInfo,
         nowMs: Long,
+        themeModeOverride: ThemeMode?,
     ): StatusUi {
         val weather = carSystem.locationWeatherInfo
+        val autoNight = resolveNightAt(nowMs, weather.sunriseMs, weather.sunsetMs)
         return StatusUi(
             timeText = HomeTexts.clock(nowMs),
             dateText = HomeTexts.date(nowMs),
@@ -91,8 +97,22 @@ object HomeUiMapper {
             cityText = weather.cityName.orEmpty(),
             weatherText = weather.weatherDesc.orEmpty(),
             temperatureText = weather.temperature?.let { "${it.toInt()}℃" }.orEmpty(),
-            themeMode = settings.themeMode,
+            themeMode = themeModeOverride ?: ThemeMode.AUTO,
+            autoNight = autoNight,
         )
+    }
+
+    /**
+     * AUTO 主题的昼夜判定：按当日日出/日落本地时间。
+     * 日出前或日落后为夜间；当天没有有效日出/日落数据时回退 06:00–18:00。
+     */
+    private fun resolveNightAt(nowMs: Long, sunriseMs: Long, sunsetMs: Long): Boolean {
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        fun sameDay(ms: Long) = ms > 0 && Instant.ofEpochMilli(ms).atZone(zone).toLocalDate() == today
+        val rise = if (sameDay(sunriseMs)) sunriseMs else today.atTime(6, 0).atZone(zone).toInstant().toEpochMilli()
+        val set = if (sameDay(sunsetMs)) sunsetMs else today.atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+        return nowMs < rise || nowMs >= set
     }
 
     private fun mapVehicleStats(vehicle: VehicleState): List<VehicleStatUi> = listOf(
