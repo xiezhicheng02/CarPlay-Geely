@@ -9,6 +9,11 @@ lifecycleRuntimeKtx = "2.11.1"
 activityCompose = "1.13.0"
 kotlin = "2.2.10"
 composeBom = "2026.02.01"
+# --- xcertplay engine (upstream :shared) ---
+app = "1.4.0"
+media3 = "1.11.1"
+bouncycastle = "1.79"
+concentus = "1.0.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -28,6 +33,12 @@ androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "u
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+# --- xcertplay engine (upstream :shared) ---
+androidx-app = { group = "androidx.car.app", name = "app", version.ref = "app" }
+androidx-media3-container = { group = "androidx.media3", name = "media3-container", version.ref = "media3" }
+androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
+bouncycastle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+concentus = { group = "com.plasmoverse", name = "concentus", version.ref = "concentus" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

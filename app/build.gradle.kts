@@ -37,6 +37,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":engine"))
     implementation(project(":vehicle-api"))
     implementation(libs.androidx.datastore.preferences)
     implementation(platform(libs.androidx.compose.bom))

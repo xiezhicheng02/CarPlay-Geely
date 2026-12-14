@@ -1,6 +1,6 @@
 # CarPlay-Geely
 
-吉利 KX11 竖屏车机的 CarPlay **界面重构项目**。目标是把 DiPlay / xcertplay 里"界面 + 分层"这一部分单独做成一个干净的 App，协议栈与车辆私有能力后续再通过 AAR 接入，因此**当前不包含任何 CarPlay 协议实现**。
+吉利 KX11 竖屏车机的 CarPlay **界面重构项目**。目标是把 DiPlay / xcertplay 里"界面 + 分层"这一部分单独做成一个干净的 App。CarPlay 协议栈已通过 git subtree 从 xcertplay 的 `:shared` 引入为 `:engine` 模块（源码在仓库内），车辆私有能力走 `vehicle-api` / `vehicle-bridge`；实时会话与 UI 的对接正在进行中（见路线图 D1）。
 
 > 本文档是全项目**唯一**的架构文档：目录结构、包职责、依赖方向、数据模型与约定都写在这里。新增包或模块时只改这一份，不要在子目录再放 README。
 
@@ -10,7 +10,7 @@
 
 | 项 | 状态 |
 |---|---|
-| 工程状态 | 可编译：`:app:assembleDebug`、`:vehicle-api:assembleDebug`、`:vehicle-bridge:assembleDebug`、`:app:lintDebug` 通过 |
+| 工程状态 | 可编译：`:app:assembleDebug`、`:engine:assembleDebug`、`:vehicle-api:assembleDebug`、`:vehicle-bridge:assembleDebug`、`:app:lintDebug` 通过 |
 | 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡）、`core/vm/home` 首页 ViewModel |
 | 下一步 | **2026-12-14 起接入 CarPlay 实时投屏**（USB 有线优先，计划见「路线图：CarPlay 实时接入」）；`feature/*` 各屏与 `navigation` 随实车联调补齐 |
 
@@ -38,7 +38,7 @@
 ### 已知限制
 
 - **歌词**：`MediaSession` 不提供歌词，QQ/网易等放在私有通道；当前无来源时隐藏歌词区。需要歌词须接开放平台歌词接口。
-- **CarPlay 实时**：项目当前只包含 UI 与数据层，协议栈需从 xcertplay `:engine` 以 AAR 接入（见「与 xcertplay 的关系」）。
+- **CarPlay 实时**：协议栈已作为 `:engine` 模块就位（xcertplay 1.4.2 的 `:shared`，git subtree 同步），尚未接入 UI/会话（见路线图 D1）。
 - **车桥依赖**：`vehicle-bridge` 是独立 APK，需先安装并授权绑定，否则车辆卡显示“未连接”。
 - **平台差异**：厂商锁后台/省电策略会导致通知使用权、定位、媒体回调失效，需在车机设置里加自启动/白名单。
 
@@ -55,11 +55,11 @@
 | 仓库 | 阿里云镜像优先 + 官方兜底（见 `settings.gradle.kts`） |
 | compileSdk / targetSdk | 37 / 37 |
 | minSdk | 28 |
-| 模块 | 多模块：`:app`（应用）+ `:vehicle-api`（车辆契约库）+ `:vehicle-bridge`（独立车桥 APK） |
+| 模块 | 多模块：`:app`（应用）+ `:engine`（CarPlay 协议栈，来自 xcertplay `:shared`）+ `:vehicle-api`（车辆契约库）+ `:vehicle-bridge`（独立车桥 APK） |
 | 异步/状态 | Kotlin Coroutines + `StateFlow` / `Flow` |
 | 持久化 | DataStore Preferences 1.3.0 |
 
-`minSdk = 28` 是刻意对齐 xcertplay 的 `:engine`（同样是 `minSdk 28 / compileSdk 37`），将来以 AAR 形式接入时不需要改构建参数。
+`minSdk = 28` 与 xcertplay `:shared`（`minSdk 28 / compileSdk 37`、NDK 28.2.13676358、ndkBuild）一致，`engine` 模块接入时无需改构建参数。
 
 ---
 
@@ -99,6 +99,9 @@ CarPlayGeely/
 │       │   └── ...                         feature/*、navigation/* 尚未创建
 │       │
 │       └── res/                            图标、主题、备份规则等资源
+├── engine/                                 CarPlay 协议栈（xcertplay :shared，git subtree 同步；勿手改上游包结构）
+│   ├── build.gradle                        Android library（namespace com.shilapi.xcertplay.shared，NDK/AIDL）
+│   └── src/main/{java,jni,res,assets}/     airplay/iap2/mfi/network/transport/orchestration/media/vehicle/shared 等
 ├── vehicle-api/                            车辆契约库（AIDL + 客户端 + profile DTO）
 │   ├── build.gradle.kts
 │   └── src/main/{aidl,java}/               com.geely.desktop.vehicle.properties + VehicleBridgeClient
@@ -107,10 +110,10 @@ CarPlayGeely/
 │   └── src/main/{aidl,java,res}/           OneOS input AIDL、属性读取、4 套车型 profile
 ├── gradle/libs.versions.toml               Version Catalog
 ├── build.gradle.kts                        根构建脚本（插件声明）
-└── settings.gradle.kts                     仓库配置 + include(":app", ":vehicle-api", ":vehicle-bridge")
+└── settings.gradle.kts                     仓库配置 + include(":app", ":engine", ":vehicle-api", ":vehicle-bridge")
 ```
 
-> 多模块：`:app` 是应用模块；`:vehicle-api` 是车辆契约库（被 `:app` 依赖）；`:vehicle-bridge` 是要单独安装到车机的车桥 APK（实现 `:vehicle-api` 契约，不被 `:app` 依赖）。
+> 多模块：`:app` 是应用模块；`:engine` 是 CarPlay 协议栈（被 `:app` 依赖，来自 xcertplay `:shared` 的 subtree）；`:vehicle-api` 是车辆契约库（被 `:app` 依赖）；`:vehicle-bridge` 是要单独安装到车机的车桥 APK（实现 `:vehicle-api` 契约，不被 `:app` 依赖）。
 
 ---
 
@@ -118,21 +121,23 @@ CarPlayGeely/
 
 | 模块 | 类型 | 职责 | 依赖 |
 |---|---|---|---|
-| `:app` | Android application | 应用壳：Application / Activity / Compose / AppContainer，后续 `feature/*` 页面。applicationId `com.xiezhicheng.carplay`。 | `:vehicle-api` + Compose / DataStore |
+| `:app` | Android application | 应用壳：Application / Activity / Compose / AppContainer，后续 `feature/*` 页面。applicationId `com.xiezhicheng.carplay`。 | `:engine` + `:vehicle-api` + Compose / DataStore |
+| `:engine` | Android library（xcertplay `:shared`） | CarPlay 协议栈：AirPlay/iAP2 会话与加密、MediaSession、VPN、音频（concentus）、车辆/音频适配等，由 git subtree 从 `shilapi/xcertplay` 同步；**保持上游包名 `com.shilapi.xcertplay.*` 与目录结构**，本地只允许改构建/适配层。 | `androidx-car-app`、media3、bouncycastle、concentus（见 catalog） |
 | `:vehicle-api` | Android library（contracts-only） | 车辆桥公开契约：AIDL `com.geely.desktop.vehicle.properties`（`IVehicleProperties` / `IVehicleSteeringCallback`）、`VehicleBridgeClient`（绑定服务、status / presets / readProperties / saveProfile / scanReport）、profile DTO（`VehicleField`、`VehiclePropertyBinding`、`VehiclePropertyProfile`、`VehiclePropertyProfiles`、`ReportPropertyImporter`），以及 `VehicleSteeringClient` / `VehicleProjectionClient` / `VehicleAudioOutputMode`。**不放厂商地址表与实现**。 | `androidx-core-ktx` |
 | `:vehicle-bridge` | Android application（独立安装） | 车桥实现 APK `com.geely.desktop.vehicle.bridge`：内部持有 ECARX / OneOS / VHAL 读取细节；AIDL 服务 `VehiclePropertiesService`、属性读取（adapt_api / ecarx_service / gd_vehicle_bridge）、4 套车型 profile JSON（博越 L FX11 / G636、星越 L KX11、银河 L6）、方向盘按键桥、仪表投屏租约、开机与授权辅助接收器。targetSdk 30（对齐 Android 11 车机）。 | `:vehicle-api` |
 
 约定：
 
-- `:app` 只依赖 `:vehicle-api`，**不依赖** `:vehicle-bridge`（车桥是要装到车机的独立 APK，不是 classpath 依赖）。
+- `:app` 依赖 `:engine` 与 `:vehicle-api`，**不依赖** `:vehicle-bridge`（车桥是要装到车机的独立 APK，不是 classpath 依赖）。
+- `:engine` 是外部同步源码：只允许在 `core/data/system/CarPlayProtocolSource` 一处 import engine，UI/ViewModel 不直接依赖 engine 类型；不要重命名 engine 内的包/目录。
 - 厂商差异只允许出现在 `:vehicle-bridge`；`VehicleField` 等契约字段跨车型稳定。
 - 新增车型：在 `vehicle-bridge/src/main/res/raw/` 增加 JSON profile，并在 `Profiles.kt` 注册；App 侧不改代码。
 - 车桥读取必须在子线程；字段缺失返回 null（`READ_OK` 校验），App 侧不要用 0 兜底。
 - `:vehicle-api` 保持“契约 + 客户端”单薄：不引入 Compose，不依赖 `:app`。
 
 ```powershell
-# 构建三个模块
-.\gradlew.bat :vehicle-api:assembleDebug :vehicle-bridge:assembleDebug :app:assembleDebug
+# 构建四个模块
+.\gradlew.bat :engine:assembleDebug :vehicle-api:assembleDebug :vehicle-bridge:assembleDebug :app:assembleDebug
 
 # 车机安装顺序：先车桥，后 App
 adb install -r vehicle-bridge\build\outputs\apk\debug\vehicle-bridge-debug.apk
@@ -434,7 +439,7 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 ### D1（2026-12-14）：USB 有线实时投屏最小闭环
 
-1. 发布并接入 `:engine` AAR：`./gradlew :engine:publishToMavenLocal`，本项目加 `mavenLocal()` + `implementation("com.shilapi:xcertplay-engine:<version>")`；
+1. `:engine` 已以源码模块（git subtree）接入并 `implementation(project(":engine"))`，无需 AAR；先跑 `:engine:assembleDebug` 与 `:engine:testDebugUnitTest` 确认协议栈就绪；
 2. 新建 `core/data/protocol/CarPlayProtocolSource` 接口 + `XcertplayCarPlaySource` 实现：暴露连接状态、视频帧、音频格式、触控/按键事件；
 3. 首页 CarPlay 卡接真实状态（未连接/连接中/已连接/失败），「连接」按钮走 USB 会话启动；
 4. 新增 `core/view/carplay/CarPlaySurfaceActivity`：全屏 `SurfaceView` 渲染 engine 解码帧，返回键回首页；
@@ -478,17 +483,14 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 ## 与 xcertplay 的关系
 
-**阶段一（当前）：零依赖 xcertplay 源码。** 本项目只有 UI 骨架、数据模型与自带的车辆桥模块；`vehicle-api` / `vehicle-bridge` 已从 Diplay-Geely 迁入，不碰 xcertplay 源码。
+**当前（阶段一）：`engine/` 通过 git subtree 从 [shilapi/xcertplay](https://github.com/shilapi/xcertplay) 的 `:shared` 同步。**
 
-**阶段二（跑真投屏）：AAR 接入。** 在 xcertplay 侧发布到 `mavenLocal()`：
+- 上游基线：`xcertplay` 1.4.2（`master`，commit `1298fb3`），拆分后的 subtree 分支为 `shared-for-engine`（`3e65513`），首次接入为 squash commit `fed394c` / merge `4629dd1`。
+- `:engine` 保留上游包名（`com.shilapi.xcertplay.*`）与源目录；本地只做构建文件/依赖适配（`engine/build.gradle` 使用 `libs.*`，对应别名补在 `gradle/libs.versions.toml`：`androidx-app`、`androidx-media3-*`、`bouncycastle`、`concentus`）。
+- 同步命令、冲突策略与升级步骤见 [`docs/dev/SUBTREE.md`](docs/dev/SUBTREE.md)。
+- `:engine` 的 manifest 会合并权限与 3 个 service（`MyCarAppService`、`CarPlayVpnService`、`CarPlayMediaSessionService`）；`vehicle-api`/`vehicle-bridge` 从 Diplay-Geely 迁入，与 engine 无源码依赖。
 
-```bash
-./gradlew :vehicle-api:publishToMavenLocal :engine:publishToMavenLocal
-```
-
-本项目加 `mavenLocal()` + `implementation("com.shilapi:xcertplay-engine:...")`，用 `core/data/system` 的 `CarPlayProtocolSource` 对接。
-
-不建议：拷 engine 源码（419 文件 + NDK）、`include(":engine")` 指向源码目录（Version Catalog 跨构建解析不到）、`includeBuild`（会配置 xcertplay 的 `:app`，可能因私有依赖失败）。注意 engine 的 manifest 会合并十几条权限并触发权限弹窗。
+**将来（可选）：AAR 形式发布。** 若需要以二进制形式给其他产品复用，可在 xcertplay 侧 `publishToMavenLocal` 后改为 `mavenLocal()` + 依赖坐标；本仓库当前采用源码模块，便于直接调试与同步。
 
 ---
 
