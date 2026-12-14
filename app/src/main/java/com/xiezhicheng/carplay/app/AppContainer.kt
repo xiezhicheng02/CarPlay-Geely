@@ -24,7 +24,7 @@ class AppContainer(context: Context) {
     val settings: SettingsRepository = SettingsRepository(appContext)
 
     /** 车机实时状态（显示/定位天气/蓝牙媒体/车辆数据）。 */
-    val carSystem: CarSystemRepository = CarSystemRepository(appContext)
+    val carSystem: CarSystemRepository = CarSystemRepository(appContext, settings)
 
     init {
         appScope.launch { runCatching { settings.settingInfoFlow.first() } }

@@ -2,6 +2,7 @@ package com.xiezhicheng.carplay.core.data.store
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -11,43 +12,47 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.xiezhicheng.carplay.core.model.BluetoothConnectState
 import com.xiezhicheng.carplay.core.model.BluetoothDeviceInfo
+import com.xiezhicheng.carplay.core.model.CarPlayEngineSettings
+import com.xiezhicheng.carplay.core.model.CarPlayHotspotBand
+import com.xiezhicheng.carplay.core.model.CarPlayHotspotMode
+import com.xiezhicheng.carplay.core.model.CarPlayHotspotSecurity
+import com.xiezhicheng.carplay.core.model.CarPlayIdentitySettings
+import com.xiezhicheng.carplay.core.model.CarPlayLockdownRecord
+import com.xiezhicheng.carplay.core.model.CarPlayMfiMode
 import com.xiezhicheng.carplay.core.model.CarPlayRenderAreaConfig
+import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
 import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
 import com.xiezhicheng.carplay.core.model.WifiInfo
 import com.xiezhicheng.carplay.core.model.WifiMode
+import java.util.Base64
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "carplay_app_settings")
 
+/**
+ * 持久化配置仓库（DataStore 扁平 key）：
+ * - 用户偏好：主题、WiFi、蓝牙、CarPlay 渲染区域；
+ * - xcertplay 引擎参数（[CarPlayEngineSettings]）与身份/配对/配对记录（[CarPlayIdentitySettings]）。
+ */
 class SettingsRepository(private val context: Context) {
 
-    //region Preference Keys 全部扁平定义
+    //region 用户偏好 Keys
     private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
-
-    // WifiInfo
     private val KEY_WIFI_SSID = stringPreferencesKey("wifi_ssid")
     private val KEY_WIFI_PASSWORD = stringPreferencesKey("wifi_password")
     private val KEY_WIFI_INTERFACE = stringPreferencesKey("wifi_interface")
     private val KEY_WIFI_MODE = stringPreferencesKey("wifi_mode")
-
-    // BluetoothDeviceInfo
     private val KEY_BT_MAC = stringPreferencesKey("bt_mac")
     private val KEY_BT_DEVICE_NAME = stringPreferencesKey("bt_device_name")
     private val KEY_BT_CONNECT_STATE = stringPreferencesKey("bt_connect_state")
-
-    // mainHubAreaConfig CarPlayRenderAreaConfig
     private val KEY_MAIN_VP_LEFT = intPreferencesKey("main_vp_left")
     private val KEY_MAIN_VP_TOP = intPreferencesKey("main_vp_top")
     private val KEY_MAIN_VP_WIDTH = intPreferencesKey("main_vp_width")
     private val KEY_MAIN_VP_HEIGHT = intPreferencesKey("main_vp_height")
     private val KEY_MAIN_VP_SYNC_NIGHT = booleanPreferencesKey("main_vp_sync_night")
-
-    // 最近一次 CarPlay 会话时间
     private val KEY_LAST_CARPLAY_AT = longPreferencesKey("last_carplay_at")
-
-    // instrumentAreaConfig CarPlayRenderAreaConfig
     private val KEY_INST_VP_LEFT = intPreferencesKey("inst_vp_left")
     private val KEY_INST_VP_TOP = intPreferencesKey("inst_vp_top")
     private val KEY_INST_VP_WIDTH = intPreferencesKey("inst_vp_width")
@@ -55,121 +60,293 @@ class SettingsRepository(private val context: Context) {
     private val KEY_INST_VP_SYNC_NIGHT = booleanPreferencesKey("inst_vp_sync_night")
     //endregion
 
-    /**
-     * 向外输出组装完成的 SettingInfo，持久化配置Flow
-     */
+    //region xcertplay 引擎配置 Keys
+    private val KEY_CP_TRANSPORT = stringPreferencesKey("cp_transport")
+    private val KEY_CP_MFI_MODE = stringPreferencesKey("cp_mfi_mode")
+    private val KEY_CP_CH341_VENDOR = intPreferencesKey("cp_ch341_vendor")
+    private val KEY_CP_CH341_PRODUCT = intPreferencesKey("cp_ch341_product")
+    private val KEY_CP_CH341_RESET_GPIO = intPreferencesKey("cp_ch341_reset_gpio")
+    private val KEY_CP_I2C_PATH = stringPreferencesKey("cp_i2c_path")
+    private val KEY_CP_REMOTE_MFI_SERVER = stringPreferencesKey("cp_remote_mfi_server")
+    private val KEY_CP_REMOTE_MFI_TOKEN = stringPreferencesKey("cp_remote_mfi_token")
+    private val KEY_CP_LOCAL_CERT_URI = stringPreferencesKey("cp_local_cert_uri")
+    private val KEY_CP_LOCAL_KEY_URI = stringPreferencesKey("cp_local_key_uri")
+    private val KEY_CP_HOST_MAC = stringPreferencesKey("cp_host_mac")
+    private val KEY_CP_LINK_LOCAL = stringPreferencesKey("cp_link_local")
+    private val KEY_CP_AVAILABLE_CURRENT = intPreferencesKey("cp_available_current")
+    private val KEY_CP_LABEL = stringPreferencesKey("cp_label")
+    private val KEY_CP_HOST_NAME = stringPreferencesKey("cp_host_name")
+    private val KEY_CP_DEVICE_NAME = stringPreferencesKey("cp_device_name")
+    private val KEY_CP_MODEL_NAME = stringPreferencesKey("cp_model_name")
+    private val KEY_CP_MANUFACTURER = stringPreferencesKey("cp_manufacturer")
+    private val KEY_CP_SERIAL_NUMBER = stringPreferencesKey("cp_serial_number")
+    private val KEY_CP_FIRMWARE_VERSION = stringPreferencesKey("cp_firmware_version")
+    private val KEY_CP_HARDWARE_VERSION = stringPreferencesKey("cp_hardware_version")
+    private val KEY_CP_USB_INTERFACE = intPreferencesKey("cp_usb_interface")
+    private val KEY_CP_RIGHT_HAND_DRIVE = booleanPreferencesKey("cp_right_hand_drive")
+    private val KEY_CP_HEVC = booleanPreferencesKey("cp_hevc")
+    private val KEY_CP_LOCATION_REPORTING = booleanPreferencesKey("cp_location_reporting")
+    private val KEY_CP_WIFI_HIGH_PERF = booleanPreferencesKey("cp_wifi_high_perf")
+    private val KEY_CP_HOTSPOT_MODE = stringPreferencesKey("cp_hotspot_mode")
+    private val KEY_CP_HOTSPOT_SSID = stringPreferencesKey("cp_hotspot_ssid")
+    private val KEY_CP_HOTSPOT_PASSWORD = stringPreferencesKey("cp_hotspot_password")
+    private val KEY_CP_HOTSPOT_BAND = stringPreferencesKey("cp_hotspot_band")
+    private val KEY_CP_HOTSPOT_CHANNEL = intPreferencesKey("cp_hotspot_channel")
+    private val KEY_CP_HOTSPOT_SECURITY = stringPreferencesKey("cp_hotspot_security")
+    private val KEY_CP_FPS = intPreferencesKey("cp_fps")
+    //endregion
+
+    //region xcertplay 身份/配对 Keys
+    private val KEY_CP_IDENTITY_PAIRING_ID = stringPreferencesKey("cp_identity_pairing_id")
+    private val KEY_CP_IDENTITY_PRIVATE_KEY = stringPreferencesKey("cp_identity_private_key")
+    private val KEY_CP_IDENTITY_PUBLIC_KEY = stringPreferencesKey("cp_identity_public_key")
+    private val KEY_CP_PAIRINGS = stringPreferencesKey("cp_pairings")
+    private val KEY_CP_LOCKDOWN_HOST_ID = stringPreferencesKey("cp_lockdown_host_id")
+    private val KEY_CP_LOCKDOWN_SYSTEM_BUID = stringPreferencesKey("cp_lockdown_system_buid")
+    private val KEY_CP_LOCKDOWN_WIFI_MAC = stringPreferencesKey("cp_lockdown_wifi_mac")
+    private val KEY_CP_LOCKDOWN_DEVICE_PUB = stringPreferencesKey("cp_lockdown_device_pub")
+    private val KEY_CP_LOCKDOWN_DEVICE_CERT = stringPreferencesKey("cp_lockdown_device_cert")
+    private val KEY_CP_LOCKDOWN_HOST_PRIV = stringPreferencesKey("cp_lockdown_host_priv")
+    private val KEY_CP_LOCKDOWN_HOST_CERT = stringPreferencesKey("cp_lockdown_host_cert")
+    private val KEY_CP_LOCKDOWN_ROOT_PRIV = stringPreferencesKey("cp_lockdown_root_priv")
+    private val KEY_CP_LOCKDOWN_ROOT_CERT = stringPreferencesKey("cp_lockdown_root_cert")
+    //endregion
+
+    /** 组装完成的 SettingInfo Flow。 */
     val settingInfoFlow: Flow<SettingInfo> = context.settingsDataStore.data
-        .map { prefs ->
-            // ========== 解析 ThemeMode ==========
-            val themeModeStr = prefs[KEY_THEME_MODE]
-            val themeMode = ThemeMode.fromKey(themeModeStr ?: "")
+        .map { prefs -> readInfo(prefs) }
 
-            // ========== 解析 WifiInfo ==========
-            val wifiSsid = prefs[KEY_WIFI_SSID] ?: ""
-            val wifiPwd = prefs[KEY_WIFI_PASSWORD] ?: ""
-            val wifiIf = prefs[KEY_WIFI_INTERFACE] ?: ""
-            val wifiModeStr = prefs[KEY_WIFI_MODE]
-            val wifiMode = WifiMode.fromKey(wifiModeStr ?: "")
-            val wifiInfo = WifiInfo(
-                ssid = wifiSsid,
-                password = wifiPwd,
-                interfaceName = wifiIf,
-                mode = wifiMode
+    private fun readInfo(prefs: Preferences): SettingInfo {
+        val wifiInfo = WifiInfo(
+            ssid = prefs[KEY_WIFI_SSID] ?: "",
+            password = prefs[KEY_WIFI_PASSWORD] ?: "",
+            interfaceName = prefs[KEY_WIFI_INTERFACE] ?: "",
+            mode = WifiMode.fromKey(prefs[KEY_WIFI_MODE] ?: ""),
+        )
+        val btDeviceInfo = BluetoothDeviceInfo(
+            macAddress = prefs[KEY_BT_MAC] ?: "",
+            deviceName = prefs[KEY_BT_DEVICE_NAME] ?: "",
+            connectState = BluetoothConnectState.fromKey(prefs[KEY_BT_CONNECT_STATE] ?: ""),
+        )
+        val mainHubAreaConfig = CarPlayRenderAreaConfig(
+            viewportLeft = prefs[KEY_MAIN_VP_LEFT] ?: 0,
+            viewportTop = prefs[KEY_MAIN_VP_TOP] ?: 0,
+            viewportWidth = prefs[KEY_MAIN_VP_WIDTH] ?: 0,
+            viewportHeight = prefs[KEY_MAIN_VP_HEIGHT] ?: 0,
+            syncNightMode = prefs[KEY_MAIN_VP_SYNC_NIGHT] ?: false,
+        )
+        val instrumentAreaConfig = CarPlayRenderAreaConfig(
+            viewportLeft = prefs[KEY_INST_VP_LEFT] ?: 0,
+            viewportTop = prefs[KEY_INST_VP_TOP] ?: 0,
+            viewportWidth = prefs[KEY_INST_VP_WIDTH] ?: 0,
+            viewportHeight = prefs[KEY_INST_VP_HEIGHT] ?: 0,
+            syncNightMode = prefs[KEY_INST_VP_SYNC_NIGHT] ?: false,
+        )
+        val d = CarPlayEngineSettings.Default
+        val engine = CarPlayEngineSettings(
+            transport = CarPlayTransportMode.entries.firstOrNull { it.name == prefs[KEY_CP_TRANSPORT] } ?: d.transport,
+            mfiMode = CarPlayMfiMode.entries.firstOrNull { it.name == prefs[KEY_CP_MFI_MODE] } ?: d.mfiMode,
+            ch341VendorId = prefs[KEY_CP_CH341_VENDOR] ?: d.ch341VendorId,
+            ch341ProductId = prefs[KEY_CP_CH341_PRODUCT] ?: d.ch341ProductId,
+            ch341MfiResetGpio = prefs[KEY_CP_CH341_RESET_GPIO] ?: d.ch341MfiResetGpio,
+            i2cPath = prefs[KEY_CP_I2C_PATH] ?: d.i2cPath,
+            remoteMfiServer = prefs[KEY_CP_REMOTE_MFI_SERVER] ?: d.remoteMfiServer,
+            remoteMfiToken = prefs[KEY_CP_REMOTE_MFI_TOKEN] ?: d.remoteMfiToken,
+            localMfiCertificateUri = prefs[KEY_CP_LOCAL_CERT_URI] ?: d.localMfiCertificateUri,
+            localMfiPrivateKeyUri = prefs[KEY_CP_LOCAL_KEY_URI] ?: d.localMfiPrivateKeyUri,
+            hostMac = prefs[KEY_CP_HOST_MAC] ?: d.hostMac,
+            linkLocal = prefs[KEY_CP_LINK_LOCAL] ?: d.linkLocal,
+            availableCurrentMilliAmps = prefs[KEY_CP_AVAILABLE_CURRENT] ?: d.availableCurrentMilliAmps,
+            label = prefs[KEY_CP_LABEL] ?: d.label,
+            hostName = prefs[KEY_CP_HOST_NAME] ?: d.hostName,
+            deviceName = prefs[KEY_CP_DEVICE_NAME] ?: d.deviceName,
+            modelName = prefs[KEY_CP_MODEL_NAME] ?: d.modelName,
+            manufacturer = prefs[KEY_CP_MANUFACTURER] ?: d.manufacturer,
+            serialNumber = prefs[KEY_CP_SERIAL_NUMBER] ?: d.serialNumber,
+            firmwareVersion = prefs[KEY_CP_FIRMWARE_VERSION] ?: d.firmwareVersion,
+            hardwareVersion = prefs[KEY_CP_HARDWARE_VERSION] ?: d.hardwareVersion,
+            carPlayUsbInterfaceNumber = prefs[KEY_CP_USB_INTERFACE] ?: d.carPlayUsbInterfaceNumber,
+            rightHandDrive = prefs[KEY_CP_RIGHT_HAND_DRIVE] ?: d.rightHandDrive,
+            hevc = prefs[KEY_CP_HEVC] ?: d.hevc,
+            locationReportingEnabled = prefs[KEY_CP_LOCATION_REPORTING] ?: d.locationReportingEnabled,
+            wifiHighPerformanceEnabled = prefs[KEY_CP_WIFI_HIGH_PERF] ?: d.wifiHighPerformanceEnabled,
+            hotspotMode = CarPlayHotspotMode.entries.firstOrNull { it.name == prefs[KEY_CP_HOTSPOT_MODE] } ?: d.hotspotMode,
+            hotspotSsid = prefs[KEY_CP_HOTSPOT_SSID] ?: d.hotspotSsid,
+            hotspotPassword = prefs[KEY_CP_HOTSPOT_PASSWORD] ?: d.hotspotPassword,
+            hotspotBand = CarPlayHotspotBand.entries.firstOrNull { it.name == prefs[KEY_CP_HOTSPOT_BAND] } ?: d.hotspotBand,
+            hotspotChannel = prefs[KEY_CP_HOTSPOT_CHANNEL] ?: d.hotspotChannel,
+            hotspotSecurity = CarPlayHotspotSecurity.entries.firstOrNull { it.name == prefs[KEY_CP_HOTSPOT_SECURITY] } ?: d.hotspotSecurity,
+            fps = prefs[KEY_CP_FPS] ?: d.fps,
+        )
+        val record = if (!prefs[KEY_CP_LOCKDOWN_HOST_ID].isNullOrBlank()) {
+            CarPlayLockdownRecord(
+                hostId = prefs[KEY_CP_LOCKDOWN_HOST_ID] ?: "",
+                systemBuid = prefs[KEY_CP_LOCKDOWN_SYSTEM_BUID] ?: "",
+                wifiMacAddress = prefs[KEY_CP_LOCKDOWN_WIFI_MAC] ?: "",
+                devicePublicKeyPem = prefs[KEY_CP_LOCKDOWN_DEVICE_PUB] ?: "",
+                deviceCertificatePem = prefs[KEY_CP_LOCKDOWN_DEVICE_CERT] ?: "",
+                hostPrivateKeyPem = prefs[KEY_CP_LOCKDOWN_HOST_PRIV] ?: "",
+                hostCertificatePem = prefs[KEY_CP_LOCKDOWN_HOST_CERT] ?: "",
+                rootPrivateKeyPem = prefs[KEY_CP_LOCKDOWN_ROOT_PRIV] ?: "",
+                rootCertificatePem = prefs[KEY_CP_LOCKDOWN_ROOT_CERT] ?: "",
             )
+        } else null
+        val identity = CarPlayIdentitySettings(
+            pairingId = prefs[KEY_CP_IDENTITY_PAIRING_ID] ?: "",
+            privateKeyBase64 = prefs[KEY_CP_IDENTITY_PRIVATE_KEY] ?: "",
+            publicKeyBase64 = prefs[KEY_CP_IDENTITY_PUBLIC_KEY] ?: "",
+            pairings = decodePairings(prefs[KEY_CP_PAIRINGS] ?: ""),
+            lockdownRecord = record,
+        )
+        return SettingInfo(
+            themeMode = ThemeMode.fromKey(prefs[KEY_THEME_MODE] ?: ""),
+            wifiInfo = wifiInfo,
+            bluetoothDeviceInfo = btDeviceInfo,
+            mainHubAreaConfig = mainHubAreaConfig,
+            instrumentAreaConfig = instrumentAreaConfig,
+            lastCarPlayConnectedAtMs = prefs[KEY_LAST_CARPLAY_AT] ?: 0L,
+            carPlayEngine = engine,
+            carPlayIdentity = identity,
+        )
+    }
 
-            // ========== 解析 BluetoothDeviceInfo ==========
-            val btMac = prefs[KEY_BT_MAC] ?: ""
-            val btDevName = prefs[KEY_BT_DEVICE_NAME] ?: ""
-            val btConnStateStr = prefs[KEY_BT_CONNECT_STATE]
-            val btConnState = BluetoothConnectState.fromKey(btConnStateStr ?: "")
-            val btDeviceInfo = BluetoothDeviceInfo(
-                macAddress = btMac,
-                deviceName = btDevName,
-                connectState = btConnState
-            )
-
-            // ========== 最近一次 CarPlay 会话 ==========
-            val lastCarPlayAt = prefs[KEY_LAST_CARPLAY_AT] ?: 0L
-
-            // ========== mainHubAreaConfig ==========
-            val mainVpLeft = prefs[KEY_MAIN_VP_LEFT] ?: 0
-            val mainVpTop = prefs[KEY_MAIN_VP_TOP] ?: 0
-            val mainVpW = prefs[KEY_MAIN_VP_WIDTH] ?: 0
-            val mainVpH = prefs[KEY_MAIN_VP_HEIGHT] ?: 0
-            val mainSyncNight = prefs[KEY_MAIN_VP_SYNC_NIGHT] ?: false
-            val mainHubAreaConfig = CarPlayRenderAreaConfig(
-                viewportLeft = mainVpLeft,
-                viewportTop = mainVpTop,
-                viewportWidth = mainVpW,
-                viewportHeight = mainVpH,
-                syncNightMode = mainSyncNight
-            )
-
-            // ========== instrumentAreaConfig ==========
-            val instVpLeft = prefs[KEY_INST_VP_LEFT] ?: 0
-            val instVpTop = prefs[KEY_INST_VP_TOP] ?: 0
-            val instVpW = prefs[KEY_INST_VP_WIDTH] ?: 0
-            val instVpH = prefs[KEY_INST_VP_HEIGHT] ?: 0
-            val instSyncNight = prefs[KEY_INST_VP_SYNC_NIGHT] ?: false
-            val instrumentAreaConfig = CarPlayRenderAreaConfig(
-                viewportLeft = instVpLeft,
-                viewportTop = instVpTop,
-                viewportWidth = instVpW,
-                viewportHeight = instVpH,
-                syncNightMode = instSyncNight
-            )
-
-            SettingInfo(
-                themeMode = themeMode,
-                wifiInfo = wifiInfo,
-                bluetoothDeviceInfo = btDeviceInfo,
-                mainHubAreaConfig = mainHubAreaConfig,
-                instrumentAreaConfig = instrumentAreaConfig,
-                lastCarPlayConnectedAtMs = lastCarPlayAt
-            )
-        }
-
-    /**
-     * 保存完整SettingInfo对象到DataStore
-     */
+    /** 保存完整 SettingInfo（含引擎参数；身份/配对/配对记录由专用方法维护，不在此写入）。 */
     suspend fun saveSettingInfo(info: SettingInfo) {
         context.settingsDataStore.edit { prefs ->
-            // ThemeMode
             prefs[KEY_THEME_MODE] = info.themeMode.name
-
-            // WifiInfo
             prefs[KEY_WIFI_SSID] = info.wifiInfo.ssid
             prefs[KEY_WIFI_PASSWORD] = info.wifiInfo.password
             prefs[KEY_WIFI_INTERFACE] = info.wifiInfo.interfaceName
             prefs[KEY_WIFI_MODE] = info.wifiInfo.mode.name
-
-            // BluetoothDeviceInfo
             prefs[KEY_BT_MAC] = info.bluetoothDeviceInfo.macAddress
             prefs[KEY_BT_DEVICE_NAME] = info.bluetoothDeviceInfo.deviceName
             prefs[KEY_BT_CONNECT_STATE] = info.bluetoothDeviceInfo.connectState.name
-
-            // mainHubAreaConfig
             prefs[KEY_MAIN_VP_LEFT] = info.mainHubAreaConfig.viewportLeft
             prefs[KEY_MAIN_VP_TOP] = info.mainHubAreaConfig.viewportTop
             prefs[KEY_MAIN_VP_WIDTH] = info.mainHubAreaConfig.viewportWidth
             prefs[KEY_MAIN_VP_HEIGHT] = info.mainHubAreaConfig.viewportHeight
             prefs[KEY_MAIN_VP_SYNC_NIGHT] = info.mainHubAreaConfig.syncNightMode
-
             prefs[KEY_LAST_CARPLAY_AT] = info.lastCarPlayConnectedAtMs
-
-            // instrumentAreaConfig
             prefs[KEY_INST_VP_LEFT] = info.instrumentAreaConfig.viewportLeft
             prefs[KEY_INST_VP_TOP] = info.instrumentAreaConfig.viewportTop
             prefs[KEY_INST_VP_WIDTH] = info.instrumentAreaConfig.viewportWidth
             prefs[KEY_INST_VP_HEIGHT] = info.instrumentAreaConfig.viewportHeight
             prefs[KEY_INST_VP_SYNC_NIGHT] = info.instrumentAreaConfig.syncNightMode
+            writeEngine(prefs, info.carPlayEngine)
         }
     }
 
-    /**
-     * 恢复全部配置为默认值，写入 SettingInfo.Empty
-     */
+    private fun writeEngine(prefs: MutablePreferences, e: CarPlayEngineSettings) {
+        prefs[KEY_CP_TRANSPORT] = e.transport.name
+        prefs[KEY_CP_MFI_MODE] = e.mfiMode.name
+        prefs[KEY_CP_CH341_VENDOR] = e.ch341VendorId
+        prefs[KEY_CP_CH341_PRODUCT] = e.ch341ProductId
+        prefs[KEY_CP_CH341_RESET_GPIO] = e.ch341MfiResetGpio
+        prefs[KEY_CP_I2C_PATH] = e.i2cPath
+        prefs[KEY_CP_REMOTE_MFI_SERVER] = e.remoteMfiServer
+        prefs[KEY_CP_REMOTE_MFI_TOKEN] = e.remoteMfiToken
+        prefs[KEY_CP_LOCAL_CERT_URI] = e.localMfiCertificateUri
+        prefs[KEY_CP_LOCAL_KEY_URI] = e.localMfiPrivateKeyUri
+        prefs[KEY_CP_HOST_MAC] = e.hostMac
+        prefs[KEY_CP_LINK_LOCAL] = e.linkLocal
+        prefs[KEY_CP_AVAILABLE_CURRENT] = e.availableCurrentMilliAmps
+        prefs[KEY_CP_LABEL] = e.label
+        prefs[KEY_CP_HOST_NAME] = e.hostName
+        prefs[KEY_CP_DEVICE_NAME] = e.deviceName
+        prefs[KEY_CP_MODEL_NAME] = e.modelName
+        prefs[KEY_CP_MANUFACTURER] = e.manufacturer
+        prefs[KEY_CP_SERIAL_NUMBER] = e.serialNumber
+        prefs[KEY_CP_FIRMWARE_VERSION] = e.firmwareVersion
+        prefs[KEY_CP_HARDWARE_VERSION] = e.hardwareVersion
+        prefs[KEY_CP_USB_INTERFACE] = e.carPlayUsbInterfaceNumber
+        prefs[KEY_CP_RIGHT_HAND_DRIVE] = e.rightHandDrive
+        prefs[KEY_CP_HEVC] = e.hevc
+        prefs[KEY_CP_LOCATION_REPORTING] = e.locationReportingEnabled
+        prefs[KEY_CP_WIFI_HIGH_PERF] = e.wifiHighPerformanceEnabled
+        prefs[KEY_CP_HOTSPOT_MODE] = e.hotspotMode.name
+        prefs[KEY_CP_HOTSPOT_SSID] = e.hotspotSsid
+        prefs[KEY_CP_HOTSPOT_PASSWORD] = e.hotspotPassword
+        prefs[KEY_CP_HOTSPOT_BAND] = e.hotspotBand.name
+        prefs[KEY_CP_HOTSPOT_CHANNEL] = e.hotspotChannel
+        prefs[KEY_CP_HOTSPOT_SECURITY] = e.hotspotSecurity.name
+        prefs[KEY_CP_FPS] = e.fps
+    }
+
+    /** 仅更新引擎配置。 */
+    suspend fun saveCarPlayEngine(engine: CarPlayEngineSettings) {
+        context.settingsDataStore.edit { writeEngine(it, engine) }
+    }
+
+    /** 保存身份（首次生成或重建后调用）。 */
+    suspend fun saveCarPlayIdentity(identity: CarPlayIdentitySettings) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[KEY_CP_IDENTITY_PAIRING_ID] = identity.pairingId
+            prefs[KEY_CP_IDENTITY_PRIVATE_KEY] = identity.privateKeyBase64
+            prefs[KEY_CP_IDENTITY_PUBLIC_KEY] = identity.publicKeyBase64
+        }
+    }
+
+    /** 写入一条已配对控制器记录。 */
+    suspend fun saveCarPlayPairing(identifier: String, publicKeyBase64: String) {
+        context.settingsDataStore.edit { prefs ->
+            val current = decodePairings(prefs[KEY_CP_PAIRINGS] ?: "")
+            prefs[KEY_CP_PAIRINGS] = encodePairings(current + (identifier to publicKeyBase64))
+        }
+    }
+
+    /** 保存或清除 Apple 配对记录（锁屏配对）。 */
+    suspend fun saveCarPlayLockdownRecord(record: CarPlayLockdownRecord?) {
+        context.settingsDataStore.edit { prefs ->
+            if (record == null) {
+                prefs.remove(KEY_CP_LOCKDOWN_HOST_ID)
+                prefs.remove(KEY_CP_LOCKDOWN_SYSTEM_BUID)
+                prefs.remove(KEY_CP_LOCKDOWN_WIFI_MAC)
+                prefs.remove(KEY_CP_LOCKDOWN_DEVICE_PUB)
+                prefs.remove(KEY_CP_LOCKDOWN_DEVICE_CERT)
+                prefs.remove(KEY_CP_LOCKDOWN_HOST_PRIV)
+                prefs.remove(KEY_CP_LOCKDOWN_HOST_CERT)
+                prefs.remove(KEY_CP_LOCKDOWN_ROOT_PRIV)
+                prefs.remove(KEY_CP_LOCKDOWN_ROOT_CERT)
+            } else {
+                prefs[KEY_CP_LOCKDOWN_HOST_ID] = record.hostId
+                prefs[KEY_CP_LOCKDOWN_SYSTEM_BUID] = record.systemBuid
+                prefs[KEY_CP_LOCKDOWN_WIFI_MAC] = record.wifiMacAddress
+                prefs[KEY_CP_LOCKDOWN_DEVICE_PUB] = record.devicePublicKeyPem
+                prefs[KEY_CP_LOCKDOWN_DEVICE_CERT] = record.deviceCertificatePem
+                prefs[KEY_CP_LOCKDOWN_HOST_PRIV] = record.hostPrivateKeyPem
+                prefs[KEY_CP_LOCKDOWN_HOST_CERT] = record.hostCertificatePem
+                prefs[KEY_CP_LOCKDOWN_ROOT_PRIV] = record.rootPrivateKeyPem
+                prefs[KEY_CP_LOCKDOWN_ROOT_CERT] = record.rootCertificatePem
+            }
+        }
+    }
+
+    /** 更新“上次连接时间”（毫秒），用于首页“上次连接 · N 天前”。 */
+    suspend fun saveLastCarPlayConnectedAt(timestampMs: Long) {
+        context.settingsDataStore.edit { prefs -> prefs[KEY_LAST_CARPLAY_AT] = timestampMs }
+    }
+
+    /** 恢复全部配置为默认值（含身份与配对）。 */
     suspend fun resetAllSettings() {
-        saveSettingInfo(SettingInfo.Empty)
+        context.settingsDataStore.edit { it.clear() }
+    }
+
+    private fun decodePairings(raw: String): Map<String, String> {
+        if (raw.isBlank()) return emptyMap()
+        val url = Base64.getUrlDecoder()
+        return raw.split("\n").mapNotNull { line ->
+            val idx = line.indexOf(':')
+            if (idx <= 0) return@mapNotNull null
+            val id = runCatching { String(url.decode(line.substring(0, idx)), Charsets.UTF_8) }.getOrNull()
+                ?: return@mapNotNull null
+            id to line.substring(idx + 1)
+        }.toMap()
+    }
+
+    private fun encodePairings(map: Map<String, String>): String {
+        val url = Base64.getUrlEncoder().withoutPadding()
+        return map.entries.joinToString("\n") { (id, key) ->
+            url.encodeToString(id.toByteArray(Charsets.UTF_8)) + ":" + key
+        }
     }
 }

@@ -15,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xiezhicheng.carplay.core.view.design.CarPlayGeelyTheme
@@ -64,6 +65,10 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val runStatus by carSystem.carPlayStatus.collectAsStateWithLifecycle()
+            LaunchedEffect(runStatus.message) {
+                runStatus.message?.let { toast(it) }
+            }
             val themeMode = state.status.themeMode
             val dark = when (themeMode) {
                 com.xiezhicheng.carplay.core.model.ThemeMode.DARK -> true
@@ -100,7 +105,7 @@ class HomeActivity : ComponentActivity(), HomeActions {
     // region HomeActions
 
     override fun onConnect() {
-        toast("CarPlay 连接协议接入中，稍后开放")
+        carSystem.connectCarPlay()
     }
 
     override fun onOpenSettings() {
@@ -112,7 +117,7 @@ class HomeActivity : ComponentActivity(), HomeActions {
     }
 
     override fun onDisconnect() {
-        toast("断开连接协议接入中")
+        carSystem.disconnectCarPlay()
     }
 
     override fun onPlayPause() {

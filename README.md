@@ -432,6 +432,18 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 ---
 
+## CarPlay 接入（进行中，`2026-12-15` 起）
+
+当前进度：`engine` 模块（xcertplay `shared` 的 subtree）已接入；**配置层与协议入口已打通，实车/真机联调待做**。
+
+- **配置来源**：统一用 `SettingInfo.carPlayEngine` / `carPlayIdentity`（`core/model/SettingInfo.kt`）和 `SettingsRepository`（DataStore）。缺少配置时直接在 `SettingInfo`/`CarPlayEngineSettings` 加字段并补 `SettingsRepository` 的读写键即可。
+  - 引擎参数：`transport`（WIRED/WIRELESS）、`mfiMode`（USB_CH341/I2C/REMOTE/LOCAL_FILES + 对应参数）、`hostMac`、`linkLocal`、`deviceName`、`label`、`fps`、`hevc`、`rightHandDrive`、无线热点（`hotspotMode`/`hotspotSsid`/`hotspotPassword`/`hotspotBand`/`hotspotChannel`/`hotspotSecurity`）等。
+  - 身份与配对：`carPlayIdentity` 保存 Ed25519 身份（Base64）、pairings 映射与 Lockdown 配对记录；首次连接时自动生成并回写。
+  - 映射：`core/data/system/CarPlayConfigMapper.kt`（纯函数 `build(...)` 便于测试）把设置转换为 `CarPlayRuntimeConfig` + `AirPlayConfig` + `AirPlayIdentity`；非法/缺省值回退默认（hostMac、linkLocal、MANUAL 热点参数、MFi 选项等）。
+- **连接流程**：`core/data/system/CarPlayProtocolSource.kt` 负责 `CarPlayController` 生命周期：读取设置 → 映射配置 → 预载配对/身份 → `start()`，把 `CarPlayStatus` 转成中文状态消息；`CarSystemRepository.connectCarPlay()/disconnectCarPlay()` 供界面调用；`HomeActivity` 用 Toast 展示状态，`CarPlayInfo` 写入 `carPlayInfo`（含 `lastCarPlayConnectedAtMs`）。
+- **当前行为**（无 MFi 硬件的手机）：点「连接」后由引擎按 USB_CH341 发现 MFi 设备（日志 `xcertplay-usb: mfi discovery backend=CH341`），找不到设备时停在「正在启动 CarPlay…」/失败提示；不会崩溃。
+- **下一步（D1）**：真车/真 MFi 上验证发现、握手、视频/音频输出与触控；无线模式补热点/蓝牙配对流程；失败原因细化到界面提示。
+
 ## 路线图：CarPlay 实时接入（2026-12-14 起）
 
 > 目标：**明天开始接入 CarPlay 实时投屏**，先走 USB 有线最小闭环，再补无线、音频、触控与首页联动。

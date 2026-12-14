@@ -20,6 +20,10 @@ data class SettingInfo(
     val instrumentAreaConfig: CarPlayRenderAreaConfig = CarPlayRenderAreaConfig.Empty,
     // 最近一次 CarPlay 会话建立时间（毫秒）；0 表示未知（用于首页“上次连接 · N 天前”）
     val lastCarPlayConnectedAtMs: Long = 0L,
+    // xcertplay 协议栈运行配置（读取/写入 xcertplay 所需参数）
+    val carPlayEngine: CarPlayEngineSettings = CarPlayEngineSettings.Default,
+    // xcertplay 身份与配对持久化（首次启动自动生成，配对后更新）
+    val carPlayIdentity: CarPlayIdentitySettings = CarPlayIdentitySettings.Empty,
 ) {
     companion object {
         val Empty = SettingInfo(
@@ -28,7 +32,9 @@ data class SettingInfo(
             bluetoothDeviceInfo = BluetoothDeviceInfo.Empty,
             mainHubAreaConfig = CarPlayRenderAreaConfig.Empty,
             instrumentAreaConfig = CarPlayRenderAreaConfig.Empty,
-            lastCarPlayConnectedAtMs = 0L
+            lastCarPlayConnectedAtMs = 0L,
+            carPlayEngine = CarPlayEngineSettings.Default,
+            carPlayIdentity = CarPlayIdentitySettings.Empty
         )
     }
 }
@@ -136,3 +142,90 @@ data class CarPlayRenderAreaConfig(
         val Empty = CarPlayRenderAreaConfig()
     }
 }
+
+
+// region xcertplay 引擎配置
+
+enum class CarPlayTransportMode { WIRED, WIRELESS }
+
+enum class CarPlayMfiMode { USB_CH341, I2C, REMOTE, LOCAL_FILES }
+
+enum class CarPlayHotspotMode { WIFI_P2P, LOCAL_ONLY_HOTSPOT, MANUAL }
+
+enum class CarPlayHotspotBand { AUTO, GHZ_2_4, GHZ_5 }
+
+enum class CarPlayHotspotSecurity { OPEN, WPA2, WPA3_TRANSITION, WPA3 }
+
+/**
+ * xcertplay 协议栈参数（持久化在 SettingInfo / SettingsRepository）。
+ * 默认值满足 1.4.2 引擎的构造校验：WIRED + USB/CH341（默认 VID/PID 为常见 CH341 值，实际以实车硬件为准）。
+ */
+data class CarPlayEngineSettings(
+    val transport: CarPlayTransportMode = CarPlayTransportMode.WIRED,
+    val mfiMode: CarPlayMfiMode = CarPlayMfiMode.USB_CH341,
+    val ch341VendorId: Int = 0x1a86,
+    val ch341ProductId: Int = 0x5512,
+    /** CH341 MFi 复位 GPIO（D0..D5），-1 表示未配置 */
+    val ch341MfiResetGpio: Int = -1,
+    val i2cPath: String = "",
+    val remoteMfiServer: String = "",
+    val remoteMfiToken: String = "",
+    val localMfiCertificateUri: String = "",
+    val localMfiPrivateKeyUri: String = "",
+    val hostMac: String = "02:00:00:00:00:02",
+    val linkLocal: String = "fe80::2",
+    val availableCurrentMilliAmps: Int = 2400,
+    val label: String = "CarPlay-Geely",
+    val hostName: String = "carplay-geely",
+    val deviceName: String = "CarPlay-Geely",
+    val modelName: String = "CarPlayGeely",
+    val manufacturer: String = "CarPlayGeely",
+    /** 序列号；空则使用派生的 DIPLAY-<id> */
+    val serialNumber: String = "",
+    val firmwareVersion: String = "1.0.0",
+    val hardwareVersion: String = "1.0",
+    val carPlayUsbInterfaceNumber: Int = 3,
+    val rightHandDrive: Boolean = false,
+    val hevc: Boolean = false,
+    val locationReportingEnabled: Boolean = false,
+    val wifiHighPerformanceEnabled: Boolean = true,
+    val hotspotMode: CarPlayHotspotMode = CarPlayHotspotMode.WIFI_P2P,
+    val hotspotSsid: String = "",
+    val hotspotPassword: String = "",
+    val hotspotBand: CarPlayHotspotBand = CarPlayHotspotBand.AUTO,
+    val hotspotChannel: Int = 0,
+    val hotspotSecurity: CarPlayHotspotSecurity = CarPlayHotspotSecurity.WPA2,
+    val fps: Int = 60,
+) {
+    companion object {
+        val Default = CarPlayEngineSettings()
+    }
+}
+
+/** Apple 配对记录（LockdownPairRecord 的持久化形式；PEM 以 Base64 存储）。 */
+data class CarPlayLockdownRecord(
+    val hostId: String = "",
+    val systemBuid: String = "",
+    val wifiMacAddress: String = "",
+    val devicePublicKeyPem: String = "",
+    val deviceCertificatePem: String = "",
+    val hostPrivateKeyPem: String = "",
+    val hostCertificatePem: String = "",
+    val rootPrivateKeyPem: String = "",
+    val rootCertificatePem: String = "",
+)
+
+/** xcertplay 身份（Ed25519 长期身份）与已配对控制器列表。 */
+data class CarPlayIdentitySettings(
+    val pairingId: String = "",
+    val privateKeyBase64: String = "",
+    val publicKeyBase64: String = "",
+    /** controllerId -> longTermPublicKey(Base64) */
+    val pairings: Map<String, String> = emptyMap(),
+    val lockdownRecord: CarPlayLockdownRecord? = null,
+) {
+    companion object {
+        val Empty = CarPlayIdentitySettings()
+    }
+}
+// endregion
