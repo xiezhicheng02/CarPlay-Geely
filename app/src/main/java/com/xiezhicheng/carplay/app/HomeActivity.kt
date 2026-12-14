@@ -1,11 +1,19 @@
 package com.xiezhicheng.carplay.app
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothManager
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -23,7 +31,10 @@ import com.xiezhicheng.carplay.core.view.home.HomeActions
 import com.xiezhicheng.carplay.core.view.home.HomeScreen
 import com.xiezhicheng.carplay.core.vm.home.HomeViewModel
 import com.xiezhicheng.carplay.core.vm.home.HomeViewModelFactory
+import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * 首页宿主：只做三件事——装配数据/ViewModel、驱动主题、实现 [HomeActions] 回调。
@@ -38,6 +49,26 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
     private val locationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+
+    /** 无线 CarPlay 所需运行时权限（蓝牙 + 附近设备 + 定位）。 */
+    private val wirelessPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            if (result.values.all { it }) {
+                continueWirelessConnect()
+            } else {
+                toast("需要蓝牙/附近设备/定位权限才能无线连接")
+            }
+        }
+
+    private val bluetoothEnableLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            continueWirelessConnect()
+        }
+
+    private val discoverableLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            toast("配对完成后请再次点击「连接」")
+        }
 
     private val container: AppContainer
         get() = (application as CarPlayGeelyApp).container
@@ -105,8 +136,94 @@ class HomeActivity : ComponentActivity(), HomeActions {
     // region HomeActions
 
     override fun onConnect() {
+        lifecycleScope.launch {
+            val engine = runCatching { container.settings.settingInfoFlow.first().carPlayEngine }.getOrNull()
+            if (engine?.transport == CarPlayTransportMode.WIRELESS) {
+                startWirelessConnect()
+            } else {
+                carSystem.connectCarPlay()
+            }
+        }
+    }
+
+    // region 无线 CarPlay 前置检查（权限 → 蓝牙开启 → iPhone 已配对）
+
+    private fun startWirelessConnect() {
+        val missing = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) missing += Manifest.permission.BLUETOOTH_CONNECT
+            if (!granted(Manifest.permission.BLUETOOTH_ADVERTISE)) missing += Manifest.permission.BLUETOOTH_ADVERTISE
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (!granted(Manifest.permission.NEARBY_WIFI_DEVICES)) missing += Manifest.permission.NEARBY_WIFI_DEVICES
+        }
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) missing += Manifest.permission.ACCESS_FINE_LOCATION
+        if (!granted(Manifest.permission.ACCESS_COARSE_LOCATION)) missing += Manifest.permission.ACCESS_COARSE_LOCATION
+        if (missing.isNotEmpty()) {
+            wirelessPermissionLauncher.launch(missing.toTypedArray())
+            return
+        }
+        continueWirelessConnect()
+    }
+
+    private fun continueWirelessConnect() {
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+        if (adapter == null) {
+            toast("此设备不支持蓝牙，无法无线连接")
+            return
+        }
+        if (!adapter.isEnabled) {
+            runCatching {
+                bluetoothEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            }.onFailure {
+                toast("请先打开系统蓝牙")
+                openBluetoothSettings()
+            }
+            return
+        }
+        val bondedIphones = bondedIphones(adapter)
+        if (bondedIphones.isEmpty()) {
+            guideBluetoothPairing(adapter)
+            return
+        }
         carSystem.connectCarPlay()
     }
+
+    @SuppressLint("MissingPermission")
+    private fun bondedIphones(adapter: BluetoothAdapter): List<String> {
+        val bonded = runCatching { adapter.bondedDevices }.getOrNull().orEmpty()
+        return bonded
+            .filter { it.bluetoothClass?.deviceClass == BluetoothClass.Device.PHONE_SMART }
+            .mapNotNull { runCatching { it.address }.getOrNull() }
+    }
+
+    /** 还没有已配对 iPhone：开启 2 分钟可被发现并引导去系统蓝牙配对（iPhone 主动配对需要本机可被发现）。 */
+    private fun guideBluetoothPairing(adapter: BluetoothAdapter) {
+        toast("请先在系统蓝牙里与 iPhone 配对：已开启 2 分钟可被发现，在 iPhone 蓝牙中搜索这台手机并配对，完成后返回点「连接」")
+        val discoverable = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+            .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                discoverableLauncher.launch(discoverable)
+            } else {
+                @Suppress("DEPRECATION")
+                startActivity(discoverable)
+            }
+        }.onFailure {
+            openBluetoothSettings()
+        }
+        // 同时打开系统蓝牙设置，方便确认配对结果
+        runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+    }
+
+    private fun openBluetoothSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+    }
+
+    private fun granted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    // endregion
 
     override fun onOpenSettings() {
         toast("设置页开发中")

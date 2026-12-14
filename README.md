@@ -33,7 +33,8 @@
 | 位置与天气 | ✅ 已完成 | Geocoder + Open-Meteo（需定位权限，失败显示 `--`） |
 | 设置页 | ⏳ 未开始 | 显示/声音/连接三组，随实车联调补齐 |
 | CarPlay 实时投屏 | ⏳ 未接入 | 计划 2026-12-14 起按下方路线图推进 |
-| 无线 CarPlay / 车机仪表投送 / 方向盘按键 | ⏳ 未开始 | 复用 DiPlay 的实现，见路线图 P3–P6 |
+| 无线 CarPlay | 🟡 打通握手到「投屏中」（离线 MFi 身份 + 热点 + iAP2/AirPlay 配对），画面/音频/触控待接 | 见「CarPlay 接入（进行中）」 |
+| 车机仪表投送 / 方向盘按键 | ⏳ 未开始 | 复用 DiPlay 的实现，见路线图 P3–P6 |
 
 ### 已知限制
 
@@ -434,15 +435,18 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 ## CarPlay 接入（进行中，`2026-12-15` 起）
 
-当前进度：`engine` 模块（xcertplay `shared` 的 subtree）已接入；**配置层与协议入口已打通，实车/真机联调待做**。
+当前进度（2026-12-15）：`engine` 模块（xcertplay `shared` 的 subtree）已接入；**无线 CarPlay 已在 Redmi K40（Android 13）+ iPhone 上跑通到「投屏中」**——本地离线 MFi 身份通过 iAP2 MFi 认证，iPhone 加入车机热点并完成 AirPlay `/pair-setup`、`/pair-verify`，iAP2 隧道的 NowPlaying 正常推送。
 
+- **离线 MFi 身份（无硬件路线，参考 DiPlay）**：`app/src/main/assets/offline-mfi/{identity.pk8,certificate.p7b}` 是本地测试凭据（`*.pk8`/`*.p7b`/`offline-mfi/` 已 gitignore，不入库）；`OfflineMfiIdentity.install(context)` 把它们复制到 `noBackupFilesDir/offline-mfi` 并经 `FileProvider`（`offline_mfi_paths.xml`）以 `content://` 暴露给引擎的 `MfiTarget.LOCAL_FILES`。证书/私钥 7 天过期，过期后需重新生成。
 - **配置来源**：统一用 `SettingInfo.carPlayEngine` / `carPlayIdentity`（`core/model/SettingInfo.kt`）和 `SettingsRepository`（DataStore）。缺少配置时直接在 `SettingInfo`/`CarPlayEngineSettings` 加字段并补 `SettingsRepository` 的读写键即可。
   - 引擎参数：`transport`（WIRED/WIRELESS）、`mfiMode`（USB_CH341/I2C/REMOTE/LOCAL_FILES + 对应参数）、`hostMac`、`linkLocal`、`deviceName`、`label`、`fps`、`hevc`、`rightHandDrive`、无线热点（`hotspotMode`/`hotspotSsid`/`hotspotPassword`/`hotspotBand`/`hotspotChannel`/`hotspotSecurity`）等。
   - 身份与配对：`carPlayIdentity` 保存 Ed25519 身份（Base64）、pairings 映射与 Lockdown 配对记录；首次连接时自动生成并回写。
-  - 映射：`core/data/system/CarPlayConfigMapper.kt`（纯函数 `build(...)` 便于测试）把设置转换为 `CarPlayRuntimeConfig` + `AirPlayConfig` + `AirPlayIdentity`；非法/缺省值回退默认（hostMac、linkLocal、MANUAL 热点参数、MFi 选项等）。
-- **连接流程**：`core/data/system/CarPlayProtocolSource.kt` 负责 `CarPlayController` 生命周期：读取设置 → 映射配置 → 预载配对/身份 → `start()`，把 `CarPlayStatus` 转成中文状态消息；`CarSystemRepository.connectCarPlay()/disconnectCarPlay()` 供界面调用；`HomeActivity` 用 Toast 展示状态，`CarPlayInfo` 写入 `carPlayInfo`（含 `lastCarPlayConnectedAtMs`）。
-- **当前行为**（无 MFi 硬件的手机）：点「连接」后由引擎按 USB_CH341 发现 MFi 设备（日志 `xcertplay-usb: mfi discovery backend=CH341`），找不到设备时停在「正在启动 CarPlay…」/失败提示；不会崩溃。
-- **下一步（D1）**：真车/真 MFi 上验证发现、握手、视频/音频输出与触控；无线模式补热点/蓝牙配对流程；失败原因细化到界面提示。
+  - 映射：`core/data/system/CarPlayConfigMapper.kt`（纯函数 `build(...)` 便于测试）把设置转换为 `CarPlayRuntimeConfig` + `AirPlayConfig` + `AirPlayIdentity`；非法/缺省值回退默认（hostMac、linkLocal、MANUAL 热点参数、MFi 选项等）。无线模式必须选 `LOCAL_FILES` + 离线身份；系统 `LOCAL` 目标不存在于当前引擎。
+  - 兼容迁移：旧默认（WIRED/USB_CH341/WIFI_P2P）在首次启动时由 `SettingsRepository.migrateToOfflineWirelessIfNeeded()` 一次性迁移为 `WIRELESS/LOCAL_FILES/LOCAL_ONLY_HOTSPOT`（标记 `cp_offline_wireless_migrated`）。
+- **连接流程**：`CarPlayProtocolSource` 负责 `CarPlayController` 生命周期；`HomeActivity` 在无线连接前依次请求 `BLUETOOTH_CONNECT`/`BLUETOOTH_ADVERTISE`、`NEARBY_WIFI_DEVICES`、定位权限，扫描已配对 `PHONE_SMART` 设备（未配对时引导开启可发现并跳系统蓝牙设置），随后 `carSystem.connectCarPlay()`。
+- **引擎侧无线修复（`engine/.../LocalOnlyHotspotManager.kt`）**：MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`findInterface` fallback 排除 `dummy*`/primary 并轮询等 `ap0`；`awaitApInterface` 不再要求 bssid/hardwareAddress（MIUI 上二者为 null），IPv4 host 即可返回；`hotspotAddress()` 优先 IPv4。
+- **当前行为（已验证）**：手机 02:34 点「连接」→ 日志 `hotspot backend=LocalOnlyHotspot iface=ap0 host=192.168.110.103` → `airplay connection accepted from /192.168.110.96` → pair-setup/pair-verify → 首页显示「CarPlay • 投屏中」「断开连接」。**尚未做**：视频/音频/触控渲染（当前 `NoOpMediaSink`）、手机名/电量/会话统计等卡片数据、断开重连与失败提示细化。
+- **下一步（D1）**：把 `NoOpMediaSink` 换成可渲染的视频/音频 sink 并显示投屏画面；补会话/设备信息；再验 USB 有线与实车。
 
 ## 路线图：CarPlay 实时接入（2026-12-14 起）
 

@@ -31,29 +31,39 @@ class CarPlayConfigMapperTest {
         SettingInfo(carPlayEngine = engine)
 
     @Test
-    fun defaultConfigIsWiredCh341AndUsable() {
-        val launch = CarPlayConfigMapper.build(settings(), 1440, 1920, hasPermission = false)
+    fun defaultConfigIsWirelessWithOfflineMfiAndUsable() {
+        val launch = CarPlayConfigMapper.build(
+            settings(),
+            1440,
+            1920,
+            hasPermission = false,
+            offlineCertificateUri = "content://com.xiezhicheng.carplay.offline-mfi/offline_mfi/certificate.p7b",
+            offlinePrivateKeyUri = "content://com.xiezhicheng.carplay.offline-mfi/offline_mfi/identity.pk8",
+        )
 
         val runtime = launch.runtimeConfig
-        assertEquals(CarPlayTransport.WIRED, runtime.transport)
-        assertEquals(MfiTarget.USB_CH341, runtime.mfiTarget)
-        assertEquals(1, runtime.ch341Devices.size)
-        assertEquals(0x1a86, runtime.ch341Devices[0].vendorId)
+        assertEquals(CarPlayTransport.WIRELESS, runtime.transport)
+        assertEquals(MfiTarget.LOCAL_FILES, runtime.mfiTarget)
+        assertEquals("content://com.xiezhicheng.carplay.offline-mfi/offline_mfi/certificate.p7b", runtime.localMfiCertificateUri)
+        assertEquals("content://com.xiezhicheng.carplay.offline-mfi/offline_mfi/identity.pk8", runtime.localMfiPrivateKeyUri)
+        assertEquals(WirelessHotspotMode.LOCAL_ONLY_HOTSPOT, runtime.wirelessHotspotMode)
         assertFalse(runtime.locationReportingEnabled)
         assertEquals("CarPlay-Geely", runtime.label)
         assertEquals("fe80::2", runtime.linkLocal)
         assertTrue(runtime.identification.serialNumber.isNotBlank())
-        assertNull(runtime.identification.wireless)
-        assertTrue(runtime.identification.locationInformationEnabled.not())
+        val wireless = runtime.identification.wireless
+        assertNotNull(wireless)
+        assertEquals("CarPlay-Geely", wireless!!.ssid)
 
         val airPlay = launch.airPlayConfig
         assertEquals("CarPlay-Geely", airPlay.deviceName)
-        assertEquals("02:00:00:00:00:02", airPlay.deviceId)
-        assertEquals("02:00:00:00:00:02", airPlay.btMac)
+        assertTrue(airPlay.deviceId.matches(Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")))
+        assertEquals(airPlay.deviceId, airPlay.btMac)
+        assertEquals(airPlay.deviceId, runtime.identification.wireless!!.bluetoothMac)
         assertEquals(1440, airPlay.main.widthPixels)
         assertEquals(1920, airPlay.main.heightPixels)
         assertEquals(60, airPlay.main.fps)
-        assertFalse(airPlay.wirelessAudio)
+        assertTrue(airPlay.wirelessAudio)
     }
 
     @Test
@@ -80,7 +90,7 @@ class CarPlayConfigMapperTest {
         val wireless = runtime.identification.wireless
         assertNotNull(wireless)
         assertEquals("MyCarPlay", wireless!!.ssid)
-        assertEquals("02:00:00:00:00:02", wireless.bluetoothMac)
+        assertEquals(launch.airPlayConfig.deviceId, wireless.bluetoothMac)
         assertTrue(launch.airPlayConfig.wirelessAudio)
     }
 
@@ -112,8 +122,16 @@ class CarPlayConfigMapperTest {
         val remote = CarPlayConfigMapper.build(settings(CarPlayEngineSettings(mfiMode = CarPlayMfiMode.REMOTE)), 1280, 720, false)
         assertEquals(MfiTarget.USB_CH341, remote.runtimeConfig.mfiTarget)
 
-        val local = CarPlayConfigMapper.build(settings(CarPlayEngineSettings(mfiMode = CarPlayMfiMode.LOCAL_FILES)), 1280, 720, false)
-        assertEquals(MfiTarget.USB_CH341, local.runtimeConfig.mfiTarget)
+        val noIdentity = CarPlayConfigMapper.build(settings(CarPlayEngineSettings(mfiMode = CarPlayMfiMode.LOCAL_FILES)), 1280, 720, false)
+        assertEquals(MfiTarget.USB_CH341, noIdentity.runtimeConfig.mfiTarget)
+
+        val local = CarPlayConfigMapper.build(
+            settings(CarPlayEngineSettings(mfiMode = CarPlayMfiMode.LOCAL_FILES)),
+            1280, 720, false,
+            offlineCertificateUri = "content://x/certificate.p7b",
+            offlinePrivateKeyUri = "content://x/identity.pk8",
+        )
+        assertEquals(MfiTarget.LOCAL_FILES, local.runtimeConfig.mfiTarget)
 
         val validI2c = CarPlayConfigMapper.build(
             settings(CarPlayEngineSettings(mfiMode = CarPlayMfiMode.I2C, i2cPath = "/dev/i2c-6")),
@@ -196,7 +214,8 @@ class CarPlayConfigMapperTest {
             800, 600, false,
         )
         val runtime = launch.runtimeConfig
-        assertEquals("02:00:00:00:00:02", launch.airPlayConfig.deviceId)
+        assertTrue(launch.airPlayConfig.deviceId.matches(Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")))
+        assertEquals(launch.airPlayConfig.deviceId, launch.airPlayConfig.btMac)
         assertEquals("fe80::2", runtime.linkLocal)
         assertNull(runtime.ch341MfiResetGpio)
         assertEquals(0xffff, runtime.availableCurrentMilliAmps)

@@ -161,8 +161,8 @@ enum class CarPlayHotspotSecurity { OPEN, WPA2, WPA3_TRANSITION, WPA3 }
  * 默认值满足 1.4.2 引擎的构造校验：WIRED + USB/CH341（默认 VID/PID 为常见 CH341 值，实际以实车硬件为准）。
  */
 data class CarPlayEngineSettings(
-    val transport: CarPlayTransportMode = CarPlayTransportMode.WIRED,
-    val mfiMode: CarPlayMfiMode = CarPlayMfiMode.USB_CH341,
+    val transport: CarPlayTransportMode = CarPlayTransportMode.WIRELESS,
+    val mfiMode: CarPlayMfiMode = CarPlayMfiMode.LOCAL_FILES,
     val ch341VendorId: Int = 0x1a86,
     val ch341ProductId: Int = 0x5512,
     /** CH341 MFi 复位 GPIO（D0..D5），-1 表示未配置 */
@@ -189,7 +189,7 @@ data class CarPlayEngineSettings(
     val hevc: Boolean = false,
     val locationReportingEnabled: Boolean = false,
     val wifiHighPerformanceEnabled: Boolean = true,
-    val hotspotMode: CarPlayHotspotMode = CarPlayHotspotMode.WIFI_P2P,
+    val hotspotMode: CarPlayHotspotMode = CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT,
     val hotspotSsid: String = "",
     val hotspotPassword: String = "",
     val hotspotBand: CarPlayHotspotBand = CarPlayHotspotBand.AUTO,

@@ -27,6 +27,11 @@ class AppContainer(context: Context) {
     val carSystem: CarSystemRepository = CarSystemRepository(appContext, settings)
 
     init {
-        appScope.launch { runCatching { settings.settingInfoFlow.first() } }
+        appScope.launch {
+            runCatching {
+                settings.migrateToOfflineWirelessIfNeeded()
+                settings.settingInfoFlow.first()
+            }
+        }
     }
 }

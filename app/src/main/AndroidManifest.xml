@@ -7,6 +7,15 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!-- 无线 CarPlay：蓝牙连接/配对、开启可被发现、扫描并加入附近 WiFi 热点 -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+
     <!-- Android 11+ 包可见性：需要查询/绑定车辆数据桥 -->
     <queries>
         <package android:name="com.geely.desktop.vehicle.bridge" />
@@ -34,6 +43,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 离线 MFi 凭证（证书/私钥）通过 FileProvider 暴露为 content:// 给引擎读取；不导出 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.offline-mfi"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/offline_mfi_paths" />
+        </provider>
 
         <!--
             媒体会话读取：只申请“通知使用权”，用于 MediaSessionManager 读取车机音乐 App 的

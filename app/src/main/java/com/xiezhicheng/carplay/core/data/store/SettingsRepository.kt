@@ -71,6 +71,7 @@ class SettingsRepository(private val context: Context) {
     private val KEY_CP_REMOTE_MFI_TOKEN = stringPreferencesKey("cp_remote_mfi_token")
     private val KEY_CP_LOCAL_CERT_URI = stringPreferencesKey("cp_local_cert_uri")
     private val KEY_CP_LOCAL_KEY_URI = stringPreferencesKey("cp_local_key_uri")
+    private val KEY_CP_OFFLINE_MIGRATED = booleanPreferencesKey("cp_offline_wireless_migrated")
     private val KEY_CP_HOST_MAC = stringPreferencesKey("cp_host_mac")
     private val KEY_CP_LINK_LOCAL = stringPreferencesKey("cp_link_local")
     private val KEY_CP_AVAILABLE_CURRENT = intPreferencesKey("cp_available_current")
@@ -324,6 +325,22 @@ class SettingsRepository(private val context: Context) {
     /** 更新“上次连接时间”（毫秒），用于首页“上次连接 · N 天前”。 */
     suspend fun saveLastCarPlayConnectedAt(timestampMs: Long) {
         context.settingsDataStore.edit { prefs -> prefs[KEY_LAST_CARPLAY_AT] = timestampMs }
+    }
+
+    /**
+     * 一次性迁移到「离线 MFi 身份 + 无线 CarPlay」（DiPlay 同方案）：旧配置默认是有线 CH341 + WiFi P2P。
+     * 只在首次执行；之后用户在设置里改的值保持不变。
+     */
+    suspend fun migrateToOfflineWirelessIfNeeded() {
+        context.settingsDataStore.edit { prefs ->
+            if (prefs[KEY_CP_OFFLINE_MIGRATED] == true) return@edit
+            prefs[KEY_CP_TRANSPORT] = CarPlayTransportMode.WIRELESS.name
+            prefs[KEY_CP_MFI_MODE] = CarPlayMfiMode.LOCAL_FILES.name
+            prefs[KEY_CP_HOTSPOT_MODE] = CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT.name
+            prefs[KEY_CP_LOCAL_CERT_URI] = ""
+            prefs[KEY_CP_LOCAL_KEY_URI] = ""
+            prefs[KEY_CP_OFFLINE_MIGRATED] = true
+        }
     }
 
     /** 恢复全部配置为默认值（含身份与配对）。 */

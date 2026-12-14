@@ -28,6 +28,7 @@ import com.xiezhicheng.carplay.core.model.CarPlayLockdownRecord
 import com.xiezhicheng.carplay.core.model.CarPlayMfiMode
 import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
 import com.xiezhicheng.carplay.core.model.SettingInfo
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
 
@@ -105,7 +106,16 @@ object CarPlayConfigMapper {
         existingIdentity: AirPlayIdentity? = null,
     ): CarPlayLaunchConfig {
         val (width, height) = displaySize(context)
-        return build(settings, width, height, hasLocationPermission(context), existingIdentity)
+        val offline = OfflineMfiIdentity.ensureInstalled(context)
+        return build(
+            settings = settings,
+            widthPixels = width,
+            heightPixels = height,
+            hasPermission = hasLocationPermission(context),
+            existingIdentity = existingIdentity,
+            offlineCertificateUri = offline?.certificateUri.orEmpty(),
+            offlinePrivateKeyUri = offline?.privateKeyUri.orEmpty(),
+        )
     }
 
     /** 纯函数版本（不依赖 Android Context），便于单元测试与预览。 */
@@ -115,6 +125,8 @@ object CarPlayConfigMapper {
         heightPixels: Int,
         hasPermission: Boolean,
         existingIdentity: AirPlayIdentity? = null,
+        offlineCertificateUri: String = "",
+        offlinePrivateKeyUri: String = "",
     ): CarPlayLaunchConfig {
         val engine = settings.carPlayEngine
         val identity = existingIdentity
@@ -122,15 +134,17 @@ object CarPlayConfigMapper {
             ?: AirPlayIdentity.generate()
         val generated = existingIdentity == null && identityFromSettings(settings.carPlayIdentity) == null
 
-        val hostMac = normalizeMac(engine.hostMac)
+        val hostMac = normalizeMac(resolveHostMac(engine, identity))
         val macBytes = macToBytes(hostMac)
         val wireless = engine.transport == CarPlayTransportMode.WIRELESS
         val locationEnabled = engine.locationReportingEnabled && hasPermission
         val hotspot = resolveHotspot(engine, wireless)
+        val localCertUri = localUri(engine.localMfiCertificateUri, offlineCertificateUri)
+        val localKeyUri = localUri(engine.localMfiPrivateKeyUri, offlinePrivateKeyUri)
 
         val runtime = CarPlayRuntimeConfig(
             iphoneDevices = emptyList(),
-            mfiTarget = resolveMfiTarget(engine),
+            mfiTarget = resolveMfiTarget(engine, localCertUri, localKeyUri),
             ch341Devices = listOf(
                 UsbDeviceId(
                     vendorId = engine.ch341VendorId.coerceIn(0, 0xffff),
@@ -141,8 +155,8 @@ object CarPlayConfigMapper {
             linuxI2cPath = engine.i2cPath.trim().takeIf { it.isNotEmpty() },
             remoteMfiServer = engine.remoteMfiServer.trim().takeIf { it.isNotEmpty() },
             remoteMfiToken = engine.remoteMfiToken.takeIf { it.isNotEmpty() },
-            localMfiCertificateUri = engine.localMfiCertificateUri.trim().takeIf { it.startsWith("content://") },
-            localMfiPrivateKeyUri = engine.localMfiPrivateKeyUri.trim().takeIf { it.startsWith("content://") },
+            localMfiCertificateUri = localCertUri,
+            localMfiPrivateKeyUri = localKeyUri,
             hostMac = macBytes,
             linkLocal = normalizeLinkLocal(engine.linkLocal),
             identification = buildIdentification(engine, hostMac, hotspot, wireless, locationEnabled),
@@ -258,15 +272,33 @@ object CarPlayConfigMapper {
         )
     }
 
-    private fun resolveMfiTarget(engine: CarPlayEngineSettings): MfiTarget = when (engine.mfiMode) {
+    private fun resolveMfiTarget(engine: CarPlayEngineSettings, certUri: String?, keyUri: String?): MfiTarget = when (engine.mfiMode) {
         CarPlayMfiMode.I2C -> if (engine.i2cPath.trim().isNotEmpty()) MfiTarget.I2C else MfiTarget.USB_CH341
         CarPlayMfiMode.REMOTE -> if (engine.remoteMfiServer.trim().isNotEmpty()) MfiTarget.REMOTE else MfiTarget.USB_CH341
-        CarPlayMfiMode.LOCAL_FILES -> {
-            val certOk = engine.localMfiCertificateUri.trim().startsWith("content://")
-            val keyOk = engine.localMfiPrivateKeyUri.trim().startsWith("content://")
-            if (certOk && keyOk) MfiTarget.LOCAL_FILES else MfiTarget.USB_CH341
-        }
+        CarPlayMfiMode.LOCAL_FILES -> if (certUri != null && keyUri != null) MfiTarget.LOCAL_FILES else MfiTarget.USB_CH341
         CarPlayMfiMode.USB_CH341 -> MfiTarget.USB_CH341
+    }
+
+    private fun localUri(configured: String, bundled: String): String? {
+        val own = configured.trim()
+        if (own.startsWith("content://")) return own
+        val fallback = bundled.trim()
+        return fallback.takeIf { it.startsWith("content://") }
+    }
+
+    /** 车机自身 MAC/deviceId：显式配置优先，否则由长期身份公钥派生（稳定，换安装/重启不变）。 */
+    private fun resolveHostMac(engine: CarPlayEngineSettings, identity: AirPlayIdentity): String {
+        val configured = normalizeMac(engine.hostMac)
+        if (configured != DEFAULT_MAC) return configured
+        return macFromPublicKey(identity.publicKey) ?: DEFAULT_MAC
+    }
+
+    private fun macFromPublicKey(publicKey: ByteArray): String? {
+        if (publicKey.isEmpty()) return null
+        val digest = MessageDigest.getInstance("SHA-256").digest(publicKey)
+        val bytes = digest.copyOf(6)
+        bytes[0] = ((bytes[0].toInt() and 0xfc) or 0x02).toByte()
+        return bytes.joinToString(":") { "%02X".format(it) }
     }
 
     private fun displaySize(context: Context): Pair<Int, Int> {
