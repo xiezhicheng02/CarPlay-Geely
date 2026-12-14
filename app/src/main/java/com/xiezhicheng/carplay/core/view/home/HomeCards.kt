@@ -480,13 +480,16 @@ private fun IdleConnectPanel(
             onClick = onConnect,
         )
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             TransportTile(
                 icon = HomeIcon.USB.iconVector(),
                 title = "USB 数据线",
                 statusText = carPlay.usbStatusText,
                 hintText = carPlay.usbHintText,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = onConnect,
             )
             TransportTile(
@@ -494,7 +497,7 @@ private fun IdleConnectPanel(
                 title = "无线 CarPlay",
                 statusText = carPlay.wirelessStatusText,
                 hintText = carPlay.wirelessHintText,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 highlighted = carPlay.wirelessReady,
                 onClick = onConnect,
             )

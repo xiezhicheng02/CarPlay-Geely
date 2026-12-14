@@ -57,7 +57,7 @@ data class CarPlayCardUi(
     val usbStatusText: String = "未接入",
     val usbHintText: String = "插入数据线即自动连接",
     val wirelessStatusText: String = "未配对",
-    val wirelessHintText: String = "首次无线连接需配对蓝牙与热点",
+    val wirelessHintText: String = "需配对蓝牙与热点",
     val wirelessReady: Boolean = false,
     val hintText: String = "首次无线连接需配对蓝牙与热点，之后自动复用",
     val navSync: NavSyncUi = NavSyncUi(),

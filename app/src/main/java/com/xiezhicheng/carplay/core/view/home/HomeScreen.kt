@@ -3,16 +3,16 @@ package com.xiezhicheng.carplay.core.view.home
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -80,43 +80,43 @@ fun HomeScreen(
                 fontScale = baseDensity.fontScale * scale,
             ),
         ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            modifier = Modifier
-                .width(720.dp)
-                .height(960.dp)
-                .padding(start = 30.dp, top = 24.dp, end = 30.dp, bottom = 40.dp),
-        ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            VehicleOverviewCard(
-                status = state.status,
-                overview = state.vehicle,
-                onToggleTheme = onToggleTheme,
-            )
-            CarPlayCard(
-                carPlay = state.carPlay,
-                onOpenSettings = actions::onOpenSettings,
-                onConnect = actions::onConnect,
-                onDisconnect = actions::onDisconnect,
-                onCall = actions::onCall,
-                onSiri = actions::onSiri,
-                modifier = Modifier.weight(1f),
-                fillHeight = true,
-            )
-            MusicCard(
-                music = state.music,
-                actions = actions,
-                modifier = Modifier.weight(1f),
-                fillHeight = true,
-            )
-        }
-        }
-        }
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    modifier = Modifier
+                        .width(720.dp)
+                        .height(960.dp)
+                        .padding(start = 30.dp, top = 24.dp, end = 30.dp, bottom = 40.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        VehicleOverviewCard(
+                            status = state.status,
+                            overview = state.vehicle,
+                            onToggleTheme = onToggleTheme,
+                        )
+                        CarPlayCard(
+                            carPlay = state.carPlay,
+                            onOpenSettings = actions::onOpenSettings,
+                            onConnect = actions::onConnect,
+                            onDisconnect = actions::onDisconnect,
+                            onCall = actions::onCall,
+                            onSiri = actions::onSiri,
+                            modifier = Modifier.weight(1f),
+                            fillHeight = true,
+                        )
+                        MusicCard(
+                            music = state.music,
+                            actions = actions,
+                            modifier = Modifier.weight(1f),
+                            fillHeight = true,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -125,7 +125,10 @@ fun HomeScreen(
 @Composable
 private fun HomeScreenLightPreview() {
     CarPlayGeelyTheme(themeMode = ThemeMode.LIGHT) {
-        HomeScreen(state = HomeUiState.preview(), actions = object : HomeActions {}, onToggleTheme = {})
+        HomeScreen(
+            state = HomeUiState.preview(),
+            actions = object : HomeActions {},
+            onToggleTheme = {})
     }
 }
 
@@ -133,6 +136,9 @@ private fun HomeScreenLightPreview() {
 @Composable
 private fun HomeScreenDarkPreview() {
     CarPlayGeelyTheme(themeMode = ThemeMode.DARK) {
-        HomeScreen(state = HomeUiState.preview(), actions = object : HomeActions {}, onToggleTheme = {})
+        HomeScreen(
+            state = HomeUiState.preview(),
+            actions = object : HomeActions {},
+            onToggleTheme = {})
     }
 }

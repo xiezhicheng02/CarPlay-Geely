@@ -183,7 +183,7 @@ object HomeUiMapper {
             },
             wirelessHintText = if (wireless) "无线连接 · 正在投屏" else "已配对 $phoneName".takeIf {
                 wirelessReady && phoneName.isNotBlank()
-            } ?: "首次无线连接需配对蓝牙与热点",
+            } ?: "需配对蓝牙与热点",
             wirelessReady = wirelessReady,
             hintText = if (connected) {
                 "断开会自动重连最近一次使用的设备"

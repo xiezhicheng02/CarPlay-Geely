@@ -194,7 +194,7 @@ fun TransportTile(
                 )
             }
             Spacer(Modifier.height(4.dp))
-            Text(text = hintText, color = colors.textTertiary, fontSize = 11.sp, maxLines = 2)
+            Text(text = hintText, color = colors.textTertiary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
