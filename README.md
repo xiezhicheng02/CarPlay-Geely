@@ -35,7 +35,8 @@
 | 设备接入自动拉起 | ✅ 已完成 | `DeviceConnectionReceiver` 监听蓝牙 ACL 连接（手机）与 Apple USB 插入 → 拉起首页；新设备只展示首页；历史已连接设备自动开始连接并直接进入 CarPlay 页（连接页展示 loading 圆环 + 进度条 + 三步进度 + 当前阶段文案） |
 | CarPlay 实时投屏 | ⏳ 未接入 | 计划 2026-12-14 起按下方路线图推进 |
 | 无线 CarPlay | 🟡 打通握手到「投屏中」（离线 MFi 身份 + app 自建热点 + iAP2/AirPlay 配对），画面/音频/触控待接 | 见「CarPlay 接入（进行中）」 |
-| 车机仪表投送 / 方向盘按键 | ⏳ 未开始 | 复用 DiPlay 的实现，见路线图 P3–P6 |
+| 方向盘按键 | ✅ 已接入（待实车按键验证） | Geely OneOS vendor 键（`200085/200087/200088/200231`）经车桥订阅：短按转发 CarPlay 播放/暂停、上一曲/下一曲，麦克风长按唤起 Siri；仅在 CarPlay 会话期间订阅；麦克风短按仍归车机语音，车机 HiCar 会抢长按（见已知限制） |
+| 车机仪表投送 | ⏳ 未开始 | 复用 DiPlay 的实现，见路线图 P3–P6 |
 
 ### 已知限制
 
@@ -43,6 +44,8 @@
 - **CarPlay 实时**：协议栈已作为 `:engine` 模块就位（xcertplay 1.4.2 的 `:shared`，git subtree 同步），尚未接入 UI/会话（见路线图 D1）。
 - **车桥依赖**：`vehicle-bridge` 是独立 APK，需先安装并授权绑定，否则车辆卡显示“未连接”。
 - **平台差异**：厂商锁后台/省电策略会导致通知使用权、定位、媒体回调失效，需在车机设置里加自启动/白名单。
+- **方向盘按键（Geely）**：参考旧 DiPlay 在博越 L（`geely_fx11` / `CS11_A4`，DesaySV，Android 11）上的实测方式，订阅车机 `com.geely.inputservice` 的 vendor 键码（经车桥 `vehicle-bridge`）：短按 play/pause、上一曲/下一曲转发到当前 CarPlay 会话，麦克风键长按唤起 Siri；仅在 CarPlay 会话建立期间订阅，未装车桥/其它车机不生效。车机侧限制仍在：麦克风长按默认被车机 HiCar 抢答（`adb shell pm disable-user --user 0 com.geely.hicar` 可让 Siri 应答，系统更新后可能需重做），短按仍是车机语音、应用无法拦截；车机自带音乐同时播放时按键会同时到达它和 CarPlay（车机先按当前音源路由）。旧 DiPlay 在车机蓝牙音频（AVRCP 控制）开启时只注册麦克风键以避免双触发；本 App 无该选项，媒体键始终转发。
+- **方向盘按键（非 Geely / 未授权）**：车桥 `VehicleSteeringClient` 每 2s 重试注册，桥缺失/未授权/非 OneOS 时只在 logcat 记录失败，不影响 CarPlay 与其它功能；实际按键转发需在目标车机上验证。
 
 ---
 
@@ -292,8 +295,9 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 |---|---|---|
 | `AndroidSystemSource.kt` | Android 标准 API | **已实现**：主中控屏 + 仪表屏尺寸/旋转/DPI/安全区；定位经纬度/时间戳；媒体信息走 `MediaSessionManager`（`OnActiveSessionsChangedListener` + `MediaController.Callback`，读歌名/歌手/专辑/播放状态），无会话时用 A2DP Sink 广播兜底（只有播放状态） |
 | `MediaNotificationListenerService.kt` | 系统通知监听 | 仅用于申请“通知使用权”，本身不读取/不保存通知内容；`MediaSessionManager.getActiveSessions` 依赖它 |
-| `CarPlayProtocolSource.kt` | CarPlay iAP2 协议栈 | 占位：提供 `onCarPlayConnected` / `onCarPlayAudioChanged` / `onCarPlayDisconnected` 三个回调供协议层调用 |
+| `CarPlayProtocolSource.kt` | CarPlay iAP2 协议栈 | **已实现**：读取配置/离线 MFi 身份/配对记录，创建 `CarPlayController` 并驱动连接（无线/有线）、投屏 Surface/触摸/音频焦点；把 `CarPlayStatus` 映射为 `CarPlayRunStatus`（阶段/进度/错误）；保存 `activeSession` 供方向盘媒体键与 Siri 使用（`sendSteeringMedia` / `requestSiri`） |
 | `VehicleBridgeSource.kt` | 车机私有 AIDL / CAN 桥 | **已实现**：绑定 `com.geely.desktop.vehicle.bridge` 的 `IVehicleProperties`，1s 轮询 `readProperties()`，经 `VehicleStateMapper` 写入 `CarSystemInfo.vehicle`；首次连接自动保存博越L FX11 profile；桥缺失/未授权时降级为 `VehicleState.Empty` 并只记一次日志 |
+| `SteeringKeySource.kt` | 车桥 OneOS 输入服务（`:vehicle-api` 的 `VehicleSteeringClient`） | **已实现**：仅 CarPlay 会话建立期间订阅 `200085/200087/200088/200231`（`intercept=false`，不拦截原始按键）；短按媒体键 → CarPlay `sendMedia` 索引 `3/4/5`，麦克风长按 → Siri，原始 DOWN/UP、双击、语音短按忽略；未装车桥/非 OneOS 时客户端自动重试并记录失败，不抛异常 |
 
 要点：
 
@@ -321,6 +325,17 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - 字段映射（`VehicleStateMapper.kt`）：`SPEED→speedKmh`、`RPM→rpm`（桥 scale 0.5）、`GEAR_STAGE→gear`、`DOOR_*→doors`、`WINDOW_*→windows`、`TIRE_*→tires`（桥已把 800..5000 kPa 归一化）、`RADAR_*→radars`、`AMBIENT/CABIN_TEMPERATURE→温度`、`LEFT/RIGHT_INDICATOR、HIGH/LOW_BEAM、POSITION_LIGHT、REAR_FOG_LIGHT→lights`、`MIRROR_FOLDED`、`ODOMETER`、`GEAR_STAGE` 等；`FLAG_*` 二进制值按 `>=0.5` 判真。
 
 验证命令：`:app:testDebugUnitTest --tests com.xiezhicheng.carplay.core.data.system.VehicleStateMapperTest`；实车检查见文末清单。
+
+### 方向盘按键（Geely / OneOS，参考旧 DiPlay）
+
+- 旧 DiPlay 参考实现（`DiPlay-Geely/_src-0.2.22/DiPlay-0.2.22/common/.../`）：`GeelyWheelKeyCodes`（`200085` 播放/暂停、`200087` 下一曲、`200088` 上一曲、`200231` 语音）、`GeelyWheelKeys`（绑定 `com.geely.inputservice`，`onShortClick` → `CarPlayMediaKeys.onExternalMediaKey`，`onLongPressTriggered(200231)` → `onExternalSiriKey`）、`CarPlayMediaKeys`（`controller.sendMediaButton(index)` / `requestSiri()`）；该车机方向盘不产生标准 `KEYCODE_MEDIA_*`。
+- 新实现四层：
+  1. `core/model/SteeringKeyPolicy.kt`（纯逻辑，JVM 可测）：键码/动作常量 + `actionFor(keyCode, action)` → `Media(index)`（PLAY_PAUSE=3、NEXT=4、PREVIOUS=5，与 `AirPlayHid.mediaReport` 一致）/ `Siri` / `Ignored`；`registeredKeyCodes() = [200085, 200087, 200088, 200231]`；
+  2. `core/data/system/SteeringKeySource.kt`：用 `VehicleSteeringClient` 向车桥注册（`intercept=false`，对齐旧 DiPlay 的 Geely 方案，保证 `onShortClick`/`onLongPressTriggered` 可用、不改变车机按键语义）；事件按 `SteeringKeyPolicy` 分发到 `onMediaIndex` / `onSiri`；`start()/stop()` 幂等；
+  3. `CarPlayProtocolSource.kt`：仅此文件 import engine；会话建立时保存 `activeSession: AirPlaySession`（结束/传输错误/断开/清理时清空），`sendSteeringMedia(index)` → `AirPlaySession.sendMedia(index)`（发 HID media report index + 0），`requestSiri()` → `AirPlaySession.invokeSiri()`（`requestSiri` siriAction 2/3）；引擎 0 改动；
+  4. `CarSystemRepository.kt`：`start()` 订阅 `carPlayStatus`，`connected=true` → `SteeringKeySource.start()`，否则 `stop()`（订阅只存在于 CarPlay 会话期间）；`stop()` 释放；对外 `sendSteeringMedia(index)` / `requestSiri()`。`HomeActivity.onSiri()` 调用 `requestSiri()`，无会话时 Toast「CarPlay 未连接，无法唤起 Siri」。
+- 事件过滤：`action==2`（短按）且 `keyCode∈{200085,200087,200088}` → 媒体键；`action==3`（长按）且 `keyCode==200231` → Siri；原始 DOWN(0)/UP(1)、双击(4)、语音短按（`action==2` 且 `keyCode==200231`）全部忽略（麦克风短按仍是车机语音）。
+- 验证：`:app:testDebugUnitTest --tests com.xiezhicheng.carplay.core.model.SteeringKeyPolicyTest`（键映射/Siri/忽略项/注册键）；实车按键检查见文末清单。无车桥/非 OneOS 时 `VehicleSteeringClient` 自动重试并记日志，不影响其它功能。
 
 ### `core/view/home/` —— 首页（状态/文案/映射 + UI）
 
@@ -616,6 +631,15 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
   - 连上 CarPlay 后，iAP2 元数据应覆盖 `bluetoothMediaInfo`（待 `CarPlayProtocolSource` 接入后验证）。
 
 > 实车 ADB 前置：车机开启开发者选项/USB 调试（或无线调试），`adb devices` 能看到设备；若车机无法开 ADB，可在 App 内加一个临时诊断页展示 `dumpsys` 同等信息。
+
+### 方向盘按键（Geely 实车验证）
+
+- [ ] **1. 车桥已安装并授权**：`adb shell dumpsys package com.geely.desktop.vehicle.bridge | findstr versionName` 确认 `0.2.22.5`+；App 与车桥同一签名（`assertCaller` 白名单）。
+- [ ] **2. 按键注册**：连上 CarPlay 后 `adb logcat -s SteeringKeySource GD-Bridge-Steering` 应出现 `steering keys registered: 200085, 200087, 200088, 200231 intercept=false`；车桥侧出现 `steering registered keys=... result=...`（无 OneOS 输入服务时会失败重试，属预期）。
+- [ ] **3. 短按媒体键**：播放/暂停、下一曲、上一曲应控制 iPhone 正在播放的 CarPlay 音频；日志 `steering key=... -> media=3/4/5 sent=true`。
+- [ ] **4. 麦克风键长按**：应唤起 Siri；日志 `steering key=200231 action=3 -> siri sent=true`；若 HiCar 抢答，先 `adb shell pm disable-user --user 0 com.geely.hicar` 再试。短按仍是车机语音（不会出现 Siri 日志，属预期）。
+- [ ] **5. 会话结束即释放**：断开 CarPlay 后日志 `steering keys released`，按键回到车机原有行为。
+- [ ] **6. 非 Geely / 未装车桥**：`SteeringKeySource` 只记失败日志、无崩溃，首页/CarPlay 其它功能正常。
 
 ### 架构/其它
 

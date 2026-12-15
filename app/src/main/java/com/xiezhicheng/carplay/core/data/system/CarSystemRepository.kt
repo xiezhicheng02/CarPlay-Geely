@@ -9,18 +9,23 @@ import com.xiezhicheng.carplay.core.model.CarPlayRunStatus
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /**
  * 车机实时状态仓库：统一持有 [CarSystemInfo] 的事实源，并装配各数据源。
  *
  * - [AndroidSystemSource]：显示、定位/天气、蓝牙媒体、媒体会话
  * - [VehicleBridgeSource]：车辆数据（车桥 FX11）
+ * - [CarPlayProtocolSource]：CarPlay 协议会话（连接/断开、投屏 Surface、方向盘媒体键与 Siri）
+ * - [SteeringKeySource]：方向盘按键（车桥 OneOS 输入服务；仅 CarPlay 会话建立期间订阅）
  *
  * 只在 App 进程内存在一份（见 `AppContainer`）；所有实时数据仅内存持有，不持久化。
  */
@@ -46,6 +51,13 @@ class CarSystemRepository(context: Context, private val settings: SettingsReposi
     private val protocolSource = CarPlayProtocolSource(appContext, settings, mutableCarSystemInfo, mainScope)
     val carPlayStatus: StateFlow<CarPlayRunStatus> = protocolSource.status
 
+    private val steeringKeySource = SteeringKeySource(
+        context = appContext,
+        onMediaIndex = { index -> protocolSource.sendSteeringMedia(index) },
+        onSiri = { protocolSource.requestSiri() },
+    )
+    private var steeringJob: Job? = null
+
     /** 发起 CarPlay 会话（读取 SettingInfo 中的 xcertplay 配置并启动协议栈）。 */
     fun connectCarPlay() = protocolSource.connect()
 
@@ -68,14 +80,38 @@ class CarSystemRepository(context: Context, private val settings: SettingsReposi
     /** 投屏页：发送归一化触摸点给 CarPlay 会话。 */
     fun sendCarPlayTouch(contacts: List<AirPlayContact>): Boolean = protocolSource.sendTouch(contacts)
 
+    /** 方向盘媒体键转发（PLAY_PAUSE=3 / NEXT=4 / PREVIOUS=5）；无会话返回 false。 */
+    fun sendSteeringMedia(index: Int): Boolean = protocolSource.sendSteeringMedia(index)
+
+    /** 唤起 Siri（方向盘麦克风键长按 / 首页 Siri 按钮）；无会话返回 false。 */
+    fun requestSiri(): Boolean = protocolSource.requestSiri()
+
     fun start() {
         androidSystemSource.startObserve()
         vehicleBridgeSource.startObserve()
+        startSteeringObserve()
     }
 
     fun stop() {
         androidSystemSource.stopObserve()
         vehicleBridgeSource.stopObserve()
+        stopSteeringObserve()
+    }
+
+    /** 方向盘按键只在 CarPlay 会话建立期间订阅（对齐旧 DiPlay：会话结束即释放，其它车机无影响）。 */
+    private fun startSteeringObserve() {
+        if (steeringJob?.isActive == true) return
+        steeringJob = mainScope.launch {
+            protocolSource.status.collect { status ->
+                if (status.connected) steeringKeySource.start() else steeringKeySource.stop()
+            }
+        }
+    }
+
+    private fun stopSteeringObserve() {
+        steeringJob?.cancel()
+        steeringJob = null
+        steeringKeySource.stop()
     }
 
     // region 媒体会话

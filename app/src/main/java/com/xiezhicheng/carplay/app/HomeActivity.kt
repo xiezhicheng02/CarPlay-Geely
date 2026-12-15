@@ -807,7 +807,7 @@ class HomeActivity : ComponentActivity(), HomeActions {
     }
 
     override fun onSiri() {
-        toast("Siri 接入中")
+        if (!carSystem.requestSiri()) toast("CarPlay 未连接，无法唤起 Siri")
     }
 
     // endregion

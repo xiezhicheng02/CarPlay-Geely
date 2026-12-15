@@ -69,6 +69,9 @@ class CarPlayProtocolSource(
     private var audioFocus: AndroidMediaSink.AudioFocusSession? = null
     @Volatile private var projectionSurface: Surface? = null
 
+    /** 当前活跃的 AirPlay 会话；用于方向盘按键/首页 Siri 按钮直接向会话发 HID/命令（引擎 0 改动）。 */
+    @Volatile private var activeSession: AirPlaySession? = null
+
     private val _screenActive = MutableStateFlow(false)
 
     /** CarPlay 主屏画面流是否已经起流（供投屏页显示“等待画面”）。 */
@@ -80,6 +83,7 @@ class CarPlayProtocolSource(
 
     private val sessionListener = object : AirPlaySessionListener {
         override fun onSessionActive(session: AirPlaySession) {
+            activeSession = session
             val phone = CarPlayPhoneInfo(
                 deviceName = "iPhone",
                 deviceIdentifier = session.controllerId,
@@ -99,6 +103,7 @@ class CarPlayProtocolSource(
         }
 
         override fun onSessionEnded(session: AirPlaySession) {
+            activeSession = null
             onCarPlayDisconnected()
             releaseHotspot()
             releaseMediaSink()
@@ -106,6 +111,7 @@ class CarPlayProtocolSource(
         }
 
         override fun onTransportError(message: String) {
+            activeSession = null
             onCarPlayDisconnected()
             cleanupFailedSession()
             _status.value = CarPlayRunStatus(message = "CarPlay 传输错误：$message", error = true)
@@ -115,6 +121,7 @@ class CarPlayProtocolSource(
     /** 建立会话：读取配置 → 映射 → 创建控制器并启动协议栈（失败给出可读状态）。 */
     fun connect() {
         if (controller != null || connectJob?.isActive == true) return
+        activeSession = null
         _status.value = CarPlayRunStatus(
             connecting = true,
             message = "正在启动 CarPlay…",
@@ -283,6 +290,7 @@ class CarPlayProtocolSource(
 
     /** Failed 状态后释放控制器与热点，允许用户再次点击「连接」重试。 */
     private fun cleanupFailedSession() {
+        activeSession = null
         val oldController = controller
         controller = null
         releaseHotspot()
@@ -361,6 +369,7 @@ class CarPlayProtocolSource(
     fun disconnect() {
         connectJob?.cancel()
         connectJob = null
+        activeSession = null
         appHotspot?.stop()
         appHotspot = null
         val current = controller
@@ -401,6 +410,22 @@ class CarPlayProtocolSource(
 
     /** 把投屏页的触摸事件（归一化坐标）发送给 CarPlay 会话。 */
     fun sendTouch(contacts: List<AirPlayContact>): Boolean = controller?.sendTouch(contacts) == true
+
+    // endregion
+
+    // region 方向盘按键（Geely OneOS，经车桥订阅；引擎 0 改动，只用公开的 AirPlaySession API）
+
+    /** 把方向盘媒体键（PLAY_PAUSE/NEXT/PREVIOUS）转发给当前 AirPlay 会话；无会话返回 false。 */
+    fun sendSteeringMedia(index: Int): Boolean {
+        val session = activeSession ?: return false
+        return runCatching { session.sendMedia(index) }.isSuccess
+    }
+
+    /** 唤起当前 CarPlay 会话的 Siri（方向盘麦克风键长按 / 首页 Siri 按钮）；无会话返回 false。 */
+    fun requestSiri(): Boolean {
+        val session = activeSession ?: return false
+        return runCatching { session.invokeSiri() }.isSuccess
+    }
 
     // endregion
 
