@@ -16,8 +16,14 @@ object DeviceConnectionContract {
     const val EXTRA_USB_NAME = "device_usb_name"
     const val EXTRA_USB_SERIAL = "device_usb_serial"
 
-    /** 构造「设备已接入」的首页启动 Intent。 */
-    fun actionIntent(context: Context, device: ConnectedDevice): Intent =
+    /**
+     * 强制连接：用于设置页「连接」等用户明确发起的动作。
+     * 为 true 时忽略「自动重连」开关判断（历史校验仍生效）。
+     */
+    const val EXTRA_FORCE = "device_force_connect"
+
+    /** 构造「设备已接入」的首页启动 Intent；强制连接时传 force = true。 */
+    fun actionIntent(context: Context, device: ConnectedDevice, force: Boolean = false): Intent =
         Intent(context, HomeActivity::class.java).apply {
             action = ACTION_DEVICE_CONNECTED
             putExtra(EXTRA_TRANSPORT, device.transport.name)
@@ -27,7 +33,11 @@ object DeviceConnectionContract {
             putExtra(EXTRA_USB_PRODUCT_ID, device.usbProductId)
             putExtra(EXTRA_USB_NAME, device.usbDeviceName)
             putExtra(EXTRA_USB_SERIAL, device.usbSerial)
+            putExtra(EXTRA_FORCE, force)
         }
+
+    /** 本次启动/接入事件是否强制连接。 */
+    fun isForce(intent: Intent?): Boolean = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
 
     /** 从 Intent 还原设备；非本契约或设备为空时返回 null。 */
     fun fromIntent(intent: Intent?): ConnectedDevice? {

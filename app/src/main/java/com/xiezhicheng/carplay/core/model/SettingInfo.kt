@@ -22,8 +22,14 @@ data class SettingInfo(
     val instrumentAreaConfig: CarPlayRenderAreaConfig = CarPlayRenderAreaConfig.Empty,
     // 最近一次 CarPlay 会话建立时间（毫秒）；0 表示未知（用于首页“上次连接 · N 天前”）
     val lastCarPlayConnectedAtMs: Long = 0L,
-    // 成功连接过的历史设备 + 对应热点快照（最新在前，最多 20 条；仅用于设置页“查看信息”）
+    // 成功连接过的历史设备 + 对应热点快照（最新在前，最多 20 条；用于设置页「已配对设备」与「高级调试与硬件参数」）
     val connectionHistory: List<ConnectionHistoryEntry> = emptyList(),
+    // 自动启动 CarPlay：车机启动后自动连接历史最近设备
+    val autoStartCarPlay: Boolean = true,
+    // 允许自动重连的设备键（ConnectionHistoryEntry.deviceKey）；为空时仅最近设备自动重连
+    val autoReconnectKeys: List<String> = emptyList(),
+    // 车载热点频段偏好：自建热点时作为热点频段透传给连接配置（5GHz 流畅模式 / 2.4GHz 兼容模式）
+    val preferredHotspotBand: CarPlayHotspotBand = CarPlayHotspotBand.GHZ_5,
     // xcertplay 协议栈运行配置（读取/写入 xcertplay 所需参数）
     val carPlayEngine: CarPlayEngineSettings = CarPlayEngineSettings.Default,
     // xcertplay 身份与配对持久化（首次启动自动生成，配对后更新）
@@ -39,6 +45,9 @@ data class SettingInfo(
             instrumentAreaConfig = CarPlayRenderAreaConfig.Empty,
             lastCarPlayConnectedAtMs = 0L,
             connectionHistory = emptyList(),
+            autoStartCarPlay = true,
+            autoReconnectKeys = emptyList(),
+            preferredHotspotBand = CarPlayHotspotBand.GHZ_5,
             carPlayEngine = CarPlayEngineSettings.Default,
             carPlayIdentity = CarPlayIdentitySettings.Empty
         )

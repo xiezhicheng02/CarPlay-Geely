@@ -11,7 +11,7 @@
 | 项 | 状态 |
 |---|---|
 | 工程状态 | 可编译：`:app:assembleDebug`、`:engine:assembleDebug`、`:vehicle-api:assembleDebug`、`:vehicle-bridge:assembleDebug`、`:app:lintDebug` 通过 |
-| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡）、`core/vm/home` 首页 ViewModel、投屏页（`core/view/projection` + `core/vm/projection`，`CarPlayProjectionActivity` 仅宿主）、连接探测流程（USB 识别 / 热点探测·复用·自建·手动兜底 / 成功才保存 / 复用失败弹窗忘记设备）、设置页（`core/view/settings` + `core/vm/settings`，`SettingsActivity` 仅宿主：历史连接记录、当前热点探测、设备/热点可编辑、界面设置预留）、设备接入自动拉起（蓝牙 ACL / Apple USB 广播拉起首页；历史设备自动连接并进入 CarPlay 连接页，展示 loading/进度/步骤）、连接历史按设备去重并区分「用户手填 / 系统分配」 |
+| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡）、`core/vm/home` 首页 ViewModel、投屏页（`core/view/projection` + `core/vm/projection`，`CarPlayProjectionActivity` 仅宿主）、连接探测流程（USB 识别 / 热点探测·复用·自建·手动兜底 / 成功才保存 / 复用失败弹窗忘记设备）、设置页（`core/view/settings` + `core/vm/settings`，`SettingsActivity` 仅宿主：按新设计稿——当前连接 / 已配对设备（自动重连、删除、连接、添加新设备）/ 连接与热点配置 / 显示与音频（占位）/ 高级调试与硬件参数；高级页保留设备/热点编辑、当前热点探测、历史连接记录）、设备接入自动拉起（蓝牙 ACL / Apple USB 广播拉起首页；历史设备自动连接并进入 CarPlay 连接页，展示 loading/进度/步骤）、连接历史按设备去重并区分「用户手填 / 系统分配」 |
 | 下一步 | 实车联调 CarPlay 投屏渲染/触控与车辆数据；界面设置（显示布局/主题联动/首页卡片）与旧页迁移按路线图补齐 |
 
 首页按设计稿实现（`core/view/home`）：**顶部信息已并入车辆信息卡**（首行是大号时钟 + 星期·日期 + 真实位置/天气 + 亮暗切换），其下默认展示 **3 列 × 2 项** 车辆统计（车速/转速、剩余续航/平均油耗、总里程/车窗为第 1 页，左右滑动查看空调/灯光/胎压/车门），位置/天气来自 `LocationWeatherSource`（Geocoder + Open-Meteo，需定位权限）；CarPlay 卡与媒体卡各占剩余高度的一半。媒体卡的标题/歌手/歌词、进度与控制按钮居中；播放键为蓝色圆形按钮，上一首/下一首/音量用无底色图标（与设计稿一致）；音量默认收起，点击后在控制行内展开一条 2dp 细滑条（8dp 小圆点指示进度）；页面背景由 `drawBehind` 绘制竖向渐变与光晕，窗口 inset 交给 `safeDrawingPadding()`，避免遮挡系统状态栏。三张卡片均为自适应高度，不再使用固定 `heightIn(min=…)`。亮/暗效果见 `docs/screenshots/home-light.png`、`docs/screenshots/home-dark.png`。
@@ -31,7 +31,7 @@
 | 车辆数据 | ✅ 已接通（FX11） | 经 `vehicle-bridge` AIDL；无数据时显示占位，debug 用演示数据 |
 | 媒体信息（未连手机） | ✅ 已完成 | MediaSession（需通知使用权）+ A2DP 兜底；标题/歌手/专辑/封面/进度/播放控制/音量 |
 | 位置与天气 | ✅ 已完成 | Geocoder + Open-Meteo（需定位权限，失败显示 `--`） |
-| 设置页 | ✅ 已完成 | 查看信息（历史连接记录 + 当前 APP 探测热点/本次实际热点）、编辑设备与热点配置、界面设置预留；历史按设备只保留最后一次，并标识热点名称/密码为「用户手填」或「系统分配」；与首页同一套设计系统与会话主题 |
+| 设置页 | ✅ 已完成（新设计稿） | 当前连接（设备/状态/断开）、已配对设备（上次连接/自动重连开关/删除/连接/添加新设备）、连接与热点配置（连接方式/热点频段/自动启动 CarPlay）、显示与音频（占位，暂未生效）、高级调试与硬件参数（进入高级页：设备与热点编辑、当前热点探测、历史连接记录）；历史按设备只保留最后一次，并标识热点名称/密码为「用户手填」或「系统分配」；与首页同一套设计系统与会话主题 |
 | 设备接入自动拉起 | ✅ 已完成 | `DeviceConnectionReceiver` 监听蓝牙 ACL 连接（手机）与 Apple USB 插入 → 拉起首页；新设备只展示首页；历史已连接设备自动开始连接并直接进入 CarPlay 页（连接页展示 loading 圆环 + 进度条 + 三步进度 + 当前阶段文案） |
 | CarPlay 实时投屏 | ⏳ 未接入 | 计划 2026-12-14 起按下方路线图推进 |
 | 无线 CarPlay | 🟡 打通握手到「投屏中」（离线 MFi 身份 + app 自建热点 + iAP2/AirPlay 配对），画面/音频/触控待接 | 见「CarPlay 接入（进行中）」 |
@@ -236,10 +236,15 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 #### 设置页（`SettingsActivity`）
 
-- 分层：页面 `core/view/settings/SettingsScreen.kt`（`SettingsUiState`、`SettingsCallbacks`、`SettingsForm`），状态/校验/保存 `core/vm/settings/SettingsViewModel.kt`（`SettingsViewModelFactory`），`SettingsActivity` 仅宿主（`onCreate` 设置 `SystemBarStyle`、主题、`SettingsCallbacks`）。
+- 分层：页面 `core/view/settings/`（`SettingsScreen.kt` 路由 + `SettingsMainScreen.kt` 主设置页 + `SettingsAdvancedScreen.kt` 高级页 + `SettingsIcons.kt` + `SettingsUi.kt` 状态/表单/映射），状态/校验/保存 `core/vm/settings/SettingsViewModel.kt`（`SettingsViewModelFactory`），`SettingsActivity` 仅宿主（`onCreate` 设置 `SystemBarStyle`、主题、`SettingsCallbacks`）。
 - 入口：首页 CarPlay 卡片右上角「设置」→ `HomeActivity.onOpenSettings()`；同时把首页当前会话的手动主题覆盖（`ThemeMode.name`）放入 `EXTRA_THEME_OVERRIDE` 传给 `SettingsActivity`，保证同一会话内首页与设置页风格一致（覆盖不落盘）。
-- 内容（四块）：① **设备与热点**：设备名称、蓝牙 MAC、连接方式（无线/USB）、USB 厂商/产品 ID/名称/序列号；热点模式（自建/复用本机热点）；热点名称/密码（标签注明「用户手填」，仅复用本机热点模式显示与保存，自建热点由系统每次重新创建）、频段（自动/2.4G/5G）、信道、安全类型（WPA2/WPA3/WPA2/WPA3/开放）、AP 网卡名称/编码；② **当前热点信息**：`AppHotspotProbe` 探测到的 AP 网卡/IP/MAC、当前热点模式、已保存热点（复用/手填显示「SSID · 用户手填」，自建显示「自建热点 · 每次重新创建」）、本次实际热点（`AppCarPlayHotspot.lastCredentials`）+「刷新探测」；③ **历史连接记录**：每台设备只保留最后一次成功连接的信息（设备/蓝牙 MAC/USB/热点模式/SSID/密码/频段/信道/安全/网卡/时间，最新在前，上限 20 条），热点名称/密码标注「（用户手填）」或「（系统分配）」，USB 记录不展示热点字段；④ **界面设置（预留）**：显示界面设置占位（显示布局/明暗主题/首页卡片 · 即将支持）。
-- 保存语义：只更新 `bluetoothDeviceInfo` / `usbDeviceInfo` / `carPlayEngine`（transport + 热点字段）；不碰主题、MFi 身份、配对记录、历史与服务端字段。自建热点模式不保存热点字段（保存时清空 SSID/密码/频段/信道/安全/网卡，也不校验）；复用本机热点模式校验 MAC 格式、USB ID 0..65535、SSID ≤32、非开放热点密码须为 8–63 位（开放热点可留空）、信道 0..165（2.4G 1–13、5G 36–165）；「还原修改」回到当前已保存值，保存成功后 `dirty` 复位并提示「已保存」。
+- 布局（按 2026-12-15 新设计稿，720dp 设计宽度等比缩放 + 渐变/光晕 + `safeDrawing`/`imePadding`）：
+  1. **当前连接**：状态点 + 设备名 + 状态行（无线=「无线 CarPlay 已连接 · 5GHz 极速/2.4GHz 兼容」，USB=「USB 有线连接」，未连接=「未连接」，连接中=「正在连接…」）+「断开连接」按钮（`CarSystemRepository.disconnectCarPlay()`；未连接时禁用）。
+  2. **已配对设备（N）**：历史按 `deviceKey` 去重，最新在前；每行显示设备名、`上次连接：今天 HH:mm / M月d日 · 自动重连`（显式 `autoReconnectKeys` 优先，否则最新设备默认开启）、自动重连开关（`SettingsRepository.setAutoReconnect`）、删除（`SettingsRepository.removeHistoryDevice`）、未自动重连的设备显示「连接」（`DeviceConnectionContract.actionIntent(force=true)` 拉起会话并自动连接）；底部「添加新设备」→ 首页连接向导（`openWizard=true`）。
+  3. **连接与热点配置**：连接方式（无线 CarPlay / USB 有线连接）→ `carPlayEngine.transport`；车载热点频段（5GHz 流畅模式（推荐）/ 2.4GHz 兼容模式）→ `preferredHotspotBand`（`SettingsRepository.savePreferredHotspotBand`，下次连接生效）；自动启动 CarPlay → `SettingInfo.autoConnect`（`saveAutoConnect`，下次连接/开机自动重连）。
+  4. **显示与音频（占位 · 暂未生效）**：屏幕显示模式（全屏沉浸模式 / 保留底部空调栏）、驾驶位设置（左舵驾驶（主驾在左）/ 右舵驾驶）、通话回声消除；仅为页面占位，不落盘、不影响现有显示/音频。
+  5. **高级调试与硬件参数**：进入同 Activity 高级页（`SettingsAdvancedScreen`）：设备与热点（编辑设备名称/蓝牙 MAC/连接方式/USB 标识/热点模式与热点字段）、当前热点信息（`AppHotspotProbe` 探测 + 已保存热点 + 本次实际热点 + 刷新探测）、历史连接记录（每台设备最后一次，含「（用户手填）」/「（系统分配）」标识）、还原修改/保存修改。
+- 保存语义：高级页只更新 `bluetoothDeviceInfo` / `usbDeviceInfo` / `carPlayEngine`（transport + 热点字段）；不碰主题、MFi 身份、配对记录、历史与服务端字段。自建热点模式不保存热点字段（保存时清空 SSID/密码/频段/信道/安全/网卡，也不校验）；复用本机热点模式校验 MAC 格式、USB ID 0..65535、SSID ≤32、非开放热点密码须为 8–63 位（开放热点可留空）、信道 0..165（2.4G 1–13、5G 36–165）；「还原修改」回到当前已保存值，保存成功后 `dirty` 复位并提示「已保存」。自动启动 CarPlay / 自动重连 / 车载热点频段即改即存（下次连接生效，不打断当前会话）。
 - 历史记录：`HomeActivity.commitPendingConfig()` 成功连接时 `saveSettingInfo(saved)` 后 `appendConnectionHistory(saved.copy(carPlayEngine = engineWithActualHotspot(target.engine)).toConnectionHistoryEntry())`——自建热点不落盘热点信息，但历史快照保留本次系统实际分配的 SSID/密码/频段/信道/安全，并标 `hotspotNameUserFilled=false`（系统分配）；复用/手填历史为保存的配置，`hotspotNameUserFilled=true`（用户手填）。`mergeConnectionHistory` 按 `deviceKey` 去重（无线=蓝牙 MAC；有线=USB 序列号或 VID:PID+设备名），**同一台设备只保留最后一次**成功连接的信息（覆盖置顶，上限 20）；USB 记录不保存热点字段。`saveSettingInfo` 不写 `connection_history`，避免设置页旧快照覆盖历史；`forgetSavedDevice()` 清设备/热点/配对但保留历史。`ConnectionHistoryCodec` v1 增加 `hotspotNameUserFilled` 字段，旧 `v1` 记录可兼容解码。
 - 调试入口：`--ez seedHistory true` 注入 3 条样例历史（无线+复用=用户手填 / 纯 USB / 无线+自建=系统分配）、`--ez clearHistory true` 清空，用于在没有真实连接记录时预览列表。
 
@@ -374,14 +379,17 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 | 文件 | 职责 |
 | --- | --- |
-| `SettingsUi.kt` | `SettingsForm`（可编辑的设备/USB/热点字段）、`SettingsUiState`（加载态、主题/自动夜间、dirty、历史、探测 AP、实际热点、错误/提示）、`SettingsCallbacks`（返回/表单变更/保存/还原/刷新探测）、`SettingInfo.toSettingsForm()/toSummary()` 与文案标签 |
-| `SettingsScreen.kt` | 与首页同一 720dp 设计宽度等比缩放 + 渐变/光晕 + `safeDrawing`/`imePadding`；顶栏、`SettingsSectionCard`、可编辑字段/`ChipRow`、`InfoRow`、历史条目、界面设置占位、底部「还原修改/保存修改」 |
+| `SettingsUi.kt` | `SettingsForm`（可编辑的设备/USB/热点字段）、`SettingsUiState`（加载态、主题/自动夜间、dirty、历史、探测 AP、实际热点、错误/提示、`current`/`pairedDevices`、显示与音频占位选择）、`SettingsCallbacks`（返回/表单变更/保存/还原/刷新探测/断开/连接设备/添加设备/自动重连开关/删除/连接方式/热点频段/自动启动/显示模式/驾驶位/回声消除）、`SettingInfo.toSettingsForm()/toSummary()`、`buildPairedDevices()`、`buildCurrentConnection()` 与文案标签 |
+| `SettingsScreen.kt` | 设置页路由：主设置页 ↔ 高级页（`rememberSaveable` + `BackHandler`，同 Activity 内切换） |
+| `SettingsMainScreen.kt` | 新设计主设置页：`SettingsHeader`、`CurrentConnectionCard`、`PairedDevicesCard`（设备行/自动重连开关/连接/删除/添加新设备）、`ConnectionHotspotCard`（`SettingsSegment`/`SettingsSwitchRow`）、`DisplayAudioCard`（占位）、`AdvancedEntryCard`、`FooterVersion`；与首页同一 720dp 缩放 + 渐变/光晕 |
+| `SettingsAdvancedScreen.kt` | 高级页：设备与热点编辑（`FormField`/`ChipRow`）、当前热点信息、历史连接记录、`还原修改/保存修改` |
+| `SettingsIcons.kt` | 设置页自定义矢量图标：`Trash` / `Lock` / `Plus` / `ChevronLeft` / `Unlink` / `Check` |
 
 ### `core/vm/settings/` —— 设置页 ViewModel
 
 | 文件 | 职责 |
 | --- | --- |
-| `SettingsViewModel.kt` | 读取 `settingInfoFlow`（表单/原始值/历史/主题 + 探测 AP/实际热点）与 `carSystemInfo`（日出日落算 autoNight）；`onFormChange` / `onReset` / `refreshProbe` / `save`（校验→只写设备/热点字段→提示）；`SettingsViewModelFactory` 支持会话主题覆盖 |
+| `SettingsViewModel.kt` | 读取 `settingInfoFlow`（表单/原始值/历史/主题 + 探测 AP/实际热点）、`carSystemFlow`（autoNight）与 `carPlayStatusFlow`（当前连接）；`onFormChange` / `onReset` / `refreshProbe` / `save`（校验→只写设备/热点字段→提示）；`onTransportChange` / `onHotspotBandChange` / `onAutoStartChange` / `onToggleAutoReconnect` / `onRemoveDevice`；显示与音频占位选择仅内存态；`SettingsViewModelFactory` 支持会话主题覆盖 |
 
 ### `core/view/design/` —— 设计系统
 
@@ -544,7 +552,7 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
   - 调试：`adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez demo true`；模拟设备接入可用 `adb shell am broadcast -a android.bluetooth.device.action.ACL_CONNECTED ...`（需系统权限）或直接 `adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez ...`（设备 extras 由 Receiver 构造）；`--ez openProjection true` 可预览投屏页。
 - **热点由 app 自建（engine 0 改动）**：`core/data/system/AppCarPlayHotspot.kt` 用 `WifiManager.startLocalOnlyHotspot` 启动系统热点并读回实际 SSID/密码/频段/信道/安全类型（系统分配，app 不能指定 SSID/密码）；启动前持有 `WifiManager.MulticastLock`（tag `carplay-app-hotspot-mdns`，`CHANGE_WIFI_MULTICAST_STATE`）保证 Bonjour/mDNS 组播收包，`stop()` 时释放并清空 `lastCredentials`（停止后「本次实际热点」失效）；随后 `CarPlayConfigMapper` 把引擎映射为 `WirelessHotspotMode.MANUAL`（`ManualHotspotManager` 只附着已运行热点，不创建热点），`engine` 模块保持与 upstream `4629dd1` 完全一致。MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`ManualHotspotManager.findLocalHotspotInterface()` 按 `ap*`/softap 优先并在 `isUsableInterface` 排除 `dummy*`/primary，IPv4 host 即返回。
 - **当前行为（已验证）**：手机 02:34 点「连接」→ 日志 `hotspot backend=LocalOnlyHotspot iface=ap0 host=192.168.110.103` → `airplay connection accepted from /192.168.110.96` → pair-setup/pair-verify → 首页显示「CarPlay • 投屏中」「断开连接」。改为 app 自建热点后（13:41）日志显示 `hotspot backend=Manual hotspot iface=ap0 host=192.168.110.103`、`airplay listener attached advertised=192.168.110.103 port=7000`、`Bonjour services started`；RFCOMM 连接要求 iPhone 当前已连上车机蓝牙（`directlyConnected=1`），iPhone 未连接蓝牙时日志为 `wireless RFCOMM attempt=1/1 ... failed`（`directlyConnected=0`）——需先在 iPhone 蓝牙里连上车机再点「连接」；app 点「连接」后会先等 iPhone 蓝牙连上（最长 60s，期间不启动热点），超时会报错提示并清理热点，可直接重试。**尚未做**：视频/音频/触控渲染（当前 `NoOpMediaSink`）、手机名/电量/会话统计等卡片数据、断开重连与失败提示细化。
-- **连接历史与设置页（2026-12-15）**：`SettingInfo.connectionHistory` 按设备只保留**最后一次**成功连接（设备/蓝牙 MAC/USB/热点模式·SSID·密码·频段·信道·安全/网卡/时间 + `hotspotNameUserFilled` 标记热点名称/密码是否用户手填）；`HomeActivity.commitPendingConfig()` 成功后写入（自建热点的历史快照保留系统实际分配的 SSID/密码，标系统分配；落盘配置不保存自建热点信息）、`forgetSavedDevice()` 保留；设置页（`SettingsActivity`）展示历史连接记录（「（用户手填）」/「（系统分配）」标识）与当前 `AppHotspotProbe`/`AppCarPlayHotspot` 探测结果（已保存热点注明「用户手填」或「自建热点 · 每次重新创建」），并允许编辑设备与热点配置（保存后下次连接生效，不打断当前会话；自建热点模式隐藏热点字段）；「界面设置」区暂为占位。调试：`--ez seedHistory true` / `--ez clearHistory true`。
+- **连接历史与设置页（2026-12-15）**：`SettingInfo.connectionHistory` 按设备只保留**最后一次**成功连接（设备/蓝牙 MAC/USB/热点模式·SSID·密码·频段·信道·安全/网卡/时间 + `hotspotNameUserFilled` 标记热点名称/密码是否用户手填）；`HomeActivity.commitPendingConfig()` 成功后写入（自建热点的历史快照保留系统实际分配的 SSID/密码，标系统分配；落盘配置不保存自建热点信息）、`forgetSavedDevice()` 保留；设置页（`SettingsActivity`）已按新设计稿改版：主页面展示「当前连接 / 已配对设备（自动重连、删除、连接、添加新设备）/ 连接与热点配置 / 显示与音频（占位）/ 高级调试与硬件参数」；历史连接记录（「（用户手填）」/「（系统分配）」标识）、当前 `AppHotspotProbe`/`AppCarPlayHotspot` 探测结果（已保存热点注明「用户手填」或「自建热点 · 每次重新创建」）、设备与热点编辑（保存后下次连接生效，不打断当前会话；自建热点模式隐藏热点字段）已移至「高级调试与硬件参数」页。调试：`--ez seedHistory true` / `--ez clearHistory true`。
 - **下一步（D1）**：把 `NoOpMediaSink` 换成可渲染的视频/音频 sink 并显示投屏画面；补会话/设备信息；再验 USB 有线与实车。
 
 ## 路线图：CarPlay 实时接入（2026-12-14 起）

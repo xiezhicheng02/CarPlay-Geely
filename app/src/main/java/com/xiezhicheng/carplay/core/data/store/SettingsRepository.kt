@@ -62,6 +62,9 @@ class SettingsRepository(private val context: Context) {
     private val KEY_MAIN_VP_SYNC_NIGHT = booleanPreferencesKey("main_vp_sync_night")
     private val KEY_LAST_CARPLAY_AT = longPreferencesKey("last_carplay_at")
     private val KEY_CONNECTION_HISTORY = stringPreferencesKey("connection_history")
+    private val KEY_AUTO_START_CARPLAY = booleanPreferencesKey("auto_start_carplay")
+    private val KEY_AUTO_RECONNECT_KEYS = stringPreferencesKey("auto_reconnect_keys")
+    private val KEY_PREFERRED_HOTSPOT_BAND = stringPreferencesKey("preferred_hotspot_band")
     private val KEY_INST_VP_LEFT = intPreferencesKey("inst_vp_left")
     private val KEY_INST_VP_TOP = intPreferencesKey("inst_vp_top")
     private val KEY_INST_VP_WIDTH = intPreferencesKey("inst_vp_width")
@@ -227,6 +230,11 @@ class SettingsRepository(private val context: Context) {
             instrumentAreaConfig = instrumentAreaConfig,
             lastCarPlayConnectedAtMs = prefs[KEY_LAST_CARPLAY_AT] ?: 0L,
             connectionHistory = ConnectionHistoryCodec.decode(prefs[KEY_CONNECTION_HISTORY] ?: ""),
+            autoStartCarPlay = prefs[KEY_AUTO_START_CARPLAY] ?: true,
+            autoReconnectKeys = decodeReconnectKeys(prefs[KEY_AUTO_RECONNECT_KEYS] ?: ""),
+            preferredHotspotBand = CarPlayHotspotBand.entries.firstOrNull {
+                it.name == prefs[KEY_PREFERRED_HOTSPOT_BAND]
+            } ?: CarPlayHotspotBand.GHZ_5,
             carPlayEngine = engine,
             carPlayIdentity = identity,
         )
@@ -253,6 +261,9 @@ class SettingsRepository(private val context: Context) {
             prefs[KEY_MAIN_VP_HEIGHT] = info.mainHubAreaConfig.viewportHeight
             prefs[KEY_MAIN_VP_SYNC_NIGHT] = info.mainHubAreaConfig.syncNightMode
             prefs[KEY_LAST_CARPLAY_AT] = info.lastCarPlayConnectedAtMs
+            prefs[KEY_AUTO_START_CARPLAY] = info.autoStartCarPlay
+            prefs[KEY_AUTO_RECONNECT_KEYS] = encodeReconnectKeys(info.autoReconnectKeys)
+            prefs[KEY_PREFERRED_HOTSPOT_BAND] = info.preferredHotspotBand.name
             prefs[KEY_INST_VP_LEFT] = info.instrumentAreaConfig.viewportLeft
             prefs[KEY_INST_VP_TOP] = info.instrumentAreaConfig.viewportTop
             prefs[KEY_INST_VP_WIDTH] = info.instrumentAreaConfig.viewportWidth
@@ -354,18 +365,71 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs -> prefs[KEY_LAST_CARPLAY_AT] = timestampMs }
     }
 
-    /** 追加/更新一条成功连接的历史记录（同设备+通道+热点去重，最多 20 条，最新在前）。 */
+    /**
+     * 追加/更新一条成功连接的历史记录（同设备去重，最多 20 条，最新在前）。
+     * 新设备首次成功连接后默认加入自动重连列表（后续可在设置页关闭）。
+     */
     suspend fun appendConnectionHistory(entry: ConnectionHistoryEntry) {
         context.settingsDataStore.edit { prefs ->
             val current = ConnectionHistoryCodec.decode(prefs[KEY_CONNECTION_HISTORY] ?: "")
             prefs[KEY_CONNECTION_HISTORY] = ConnectionHistoryCodec.encode(mergeConnectionHistory(current, entry))
+            val keys = decodeReconnectKeys(prefs[KEY_AUTO_RECONNECT_KEYS] ?: "")
+            if (entry.deviceKey !in keys) {
+                prefs[KEY_AUTO_RECONNECT_KEYS] = encodeReconnectKeys(keys + entry.deviceKey)
+            }
         }
     }
+
+    /** 保存「自动启动 CarPlay」开关。 */
+    suspend fun saveAutoStartCarPlay(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[KEY_AUTO_START_CARPLAY] = enabled }
+    }
+
+    /** 保存允许自动重连的设备键列表。 */
+    suspend fun saveAutoReconnectKeys(keys: List<String>) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[KEY_AUTO_RECONNECT_KEYS] = encodeReconnectKeys(keys)
+        }
+    }
+
+    /** 保存车载热点频段偏好（自建热点使用）。 */
+    suspend fun savePreferredHotspotBand(band: CarPlayHotspotBand) {
+        context.settingsDataStore.edit { prefs -> prefs[KEY_PREFERRED_HOTSPOT_BAND] = band.name }
+    }
+
+    private fun decodeReconnectKeys(raw: String): List<String> =
+        raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun encodeReconnectKeys(keys: List<String>): String =
+        keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
 
     /** 覆盖写入历史记录（设置页编辑后保存）。 */
     suspend fun saveConnectionHistory(history: List<ConnectionHistoryEntry>) {
         context.settingsDataStore.edit { prefs ->
             prefs[KEY_CONNECTION_HISTORY] = ConnectionHistoryCodec.encode(history)
+        }
+    }
+
+    /** 删除一台已配对/历史设备（同时从自动重连列表移除）；其它设置保持不变。 */
+    suspend fun removeHistoryDevice(deviceKey: String) {
+        context.settingsDataStore.edit { prefs ->
+            val current = ConnectionHistoryCodec.decode(prefs[KEY_CONNECTION_HISTORY] ?: "")
+            prefs[KEY_CONNECTION_HISTORY] =
+                ConnectionHistoryCodec.encode(current.filterNot { it.deviceKey == deviceKey })
+            val keys = decodeReconnectKeys(prefs[KEY_AUTO_RECONNECT_KEYS] ?: "")
+            prefs[KEY_AUTO_RECONNECT_KEYS] = encodeReconnectKeys(keys.filterNot { it == deviceKey })
+        }
+    }
+
+    /** 设置某台历史设备的「自动重连」开关（其它设备保持不变）。 */
+    suspend fun setAutoReconnect(deviceKey: String, enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            val history = ConnectionHistoryCodec.decode(prefs[KEY_CONNECTION_HISTORY] ?: "")
+            val stored = decodeReconnectKeys(prefs[KEY_AUTO_RECONNECT_KEYS] ?: "")
+            // 兼容旧数据：列表为空时默认只有最新设备自动重连；首次切换时把其它设备也显式写入。
+            val base = if (stored.isEmpty()) history.map { it.deviceKey } else stored
+            val updated = if (enabled) (base + deviceKey).distinct() else base.filterNot { it == deviceKey }
+            prefs[KEY_AUTO_RECONNECT_KEYS] = encodeReconnectKeys(updated)
         }
     }
 

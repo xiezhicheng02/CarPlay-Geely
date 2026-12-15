@@ -105,6 +105,20 @@ fun mergeConnectionHistory(
 }
 
 /**
+ * 是否允许该历史设备自动重连（设置页「已配对设备」开关）：
+ * - 显式配置了 [SettingInfo.autoReconnectKeys] 时按列表判断；
+ * - 未配置（老版本升级/新安装）时默认仅最近一次成功连接的设备自动重连。
+ */
+fun SettingInfo.isAutoReconnectEnabled(entry: ConnectionHistoryEntry): Boolean {
+    val keys = autoReconnectKeys
+    return if (keys.isEmpty()) {
+        connectionHistory.firstOrNull()?.deviceKey == entry.deviceKey
+    } else {
+        entry.deviceKey in keys
+    }
+}
+
+/**
  * 历史记录编解码（纯 Kotlin，JVM 可单测；字段用 URL-safe Base64 编码，避免分隔符/中文转义问题）。
  * 行格式：`字段|字段|...`；首行版本号 `v1`。
  */

@@ -4,18 +4,27 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.xiezhicheng.carplay.core.data.store.SettingsRepository
+import com.xiezhicheng.carplay.core.data.system.ApInterfaceInfo
 import com.xiezhicheng.carplay.core.data.system.AppCarPlayHotspot
+import com.xiezhicheng.carplay.core.data.system.AppHotspotCredentials
 import com.xiezhicheng.carplay.core.data.system.AppHotspotProbe
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotBand
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotMode
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotSecurity
+import com.xiezhicheng.carplay.core.model.CarPlayRunStatus
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
+import com.xiezhicheng.carplay.core.model.ConnectionHistoryEntry
 import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
 import com.xiezhicheng.carplay.core.model.UsbDeviceInfo
 import com.xiezhicheng.carplay.core.view.home.HomeUiMapper
+import com.xiezhicheng.carplay.core.view.settings.DrivingPosition
+import com.xiezhicheng.carplay.core.view.settings.PairedDeviceUi
+import com.xiezhicheng.carplay.core.view.settings.ScreenDisplayMode
 import com.xiezhicheng.carplay.core.view.settings.SettingsForm
 import com.xiezhicheng.carplay.core.view.settings.SettingsUiState
+import com.xiezhicheng.carplay.core.view.settings.buildCurrentConnection
+import com.xiezhicheng.carplay.core.view.settings.buildPairedDevices
 import com.xiezhicheng.carplay.core.view.settings.toSettingsForm
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,30 +37,38 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 设置页 ViewModel：读取 [SettingInfo] → 可编辑表单；保存时只更新设备/热点字段
- * （主题、MFi 身份、配对记录、历史列表不动）。
+ * 设置页 ViewModel（新设计）：
+ * - 主页：当前连接、已配对设备（历史 + 自动重连开关 + 当前会话状态）、连接方式/热点频段/自动启动、
+ *   显示与音频占位项（仅本地状态，不改变实际行为）。
+ * - 高级调试页：设备/热点表单（原功能），保存只更新设备/热点字段。
  *
- * - 历史记录来自 `SettingInfo.connectionHistory`（成功连接时由首页写入）。
- * - 当前热点信息来自 [AppHotspotProbe]（本机 AP 网卡探测）与 [AppCarPlayHotspot.lastCredentials]（本次自建热点实际凭据）。
+ * 历史记录来自 `SettingInfo.connectionHistory`（成功连接时由首页写入）；热点信息来自 [AppHotspotProbe]
+ * 与 [AppCarPlayHotspot.lastCredentials]。
  */
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val carSystemFlow: Flow<CarSystemInfo>,
+    private val carPlayStatusFlow: Flow<CarPlayRunStatus>,
     private val themeOverride: ThemeMode? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     private data class Internal(
         val loaded: Boolean = false,
+        val info: SettingInfo = SettingInfo.Empty,
+        val runStatus: CarPlayRunStatus = CarPlayRunStatus(),
         val form: SettingsForm = SettingsForm(),
         val original: SettingsForm = SettingsForm(),
-        val history: List<com.xiezhicheng.carplay.core.model.ConnectionHistoryEntry> = emptyList(),
+        val history: List<ConnectionHistoryEntry> = emptyList(),
         val themeMode: ThemeMode = ThemeMode.AUTO,
         val autoNight: Boolean = false,
-        val probedAp: com.xiezhicheng.carplay.core.data.system.ApInterfaceInfo? = null,
-        val actualHotspot: com.xiezhicheng.carplay.core.data.system.AppHotspotCredentials? = null,
+        val probedAp: ApInterfaceInfo? = null,
+        val actualHotspot: AppHotspotCredentials? = null,
         val error: String? = null,
         val message: String? = null,
+        val displayMode: ScreenDisplayMode = ScreenDisplayMode.FULLSCREEN,
+        val drivingPosition: DrivingPosition = DrivingPosition.LEFT,
+        val echoCancellation: Boolean = true,
     )
 
     private val internal = MutableStateFlow(Internal())
@@ -62,6 +79,14 @@ class SettingsViewModel(
                 loaded = s.loaded,
                 themeMode = themeOverride ?: s.themeMode,
                 autoNight = s.autoNight,
+                current = buildCurrentConnection(s.info, s.history, s.runStatus, s.actualHotspot),
+                pairedDevices = buildPairedDevices(s.info, s.runStatus, clock()),
+                transportPreference = s.info.carPlayEngine.transport,
+                hotspotBandPreference = s.info.preferredHotspotBand,
+                autoStartCarPlay = s.info.autoStartCarPlay,
+                displayMode = s.displayMode,
+                drivingPosition = s.drivingPosition,
+                echoCancellation = s.echoCancellation,
                 form = s.form,
                 originalForm = if (s.loaded) s.original else null,
                 dirty = s.loaded && s.form != s.original,
@@ -82,6 +107,7 @@ class SettingsViewModel(
                         val form = info.toSettingsForm()
                         cur.copy(
                             loaded = true,
+                            info = info,
                             form = form,
                             original = form,
                             history = info.connectionHistory,
@@ -89,8 +115,22 @@ class SettingsViewModel(
                             probedAp = AppHotspotProbe.probe(),
                             actualHotspot = AppCarPlayHotspot.lastCredentials,
                         )
+                    } else if (cur.form == cur.original) {
+                        // 表单未在编辑中：跟随配置同步（主页即时保存后保持高级页一致）。
+                        val form = info.toSettingsForm()
+                        cur.copy(
+                            info = info,
+                            form = form,
+                            original = form,
+                            history = info.connectionHistory,
+                            themeMode = info.themeMode,
+                        )
                     } else {
-                        cur.copy(history = info.connectionHistory, themeMode = info.themeMode)
+                        cur.copy(
+                            info = info,
+                            history = info.connectionHistory,
+                            themeMode = info.themeMode,
+                        )
                     }
                 }
             }
@@ -102,7 +142,20 @@ class SettingsViewModel(
                 internal.update { it.copy(autoNight = autoNight) }
             }
         }
+        viewModelScope.launch {
+            carPlayStatusFlow.collect { status ->
+                internal.update {
+                    it.copy(
+                        runStatus = status,
+                        probedAp = AppHotspotProbe.probe(),
+                        actualHotspot = AppCarPlayHotspot.lastCredentials,
+                    )
+                }
+            }
+        }
     }
+
+    // region 高级调试页表单
 
     fun onFormChange(form: SettingsForm) {
         internal.update { it.copy(form = form, error = null, message = null) }
@@ -155,6 +208,60 @@ class SettingsViewModel(
                 }
         }
     }
+
+    // endregion
+
+    // region 主页即时保存/操作
+
+    fun onTransportChange(mode: com.xiezhicheng.carplay.core.model.CarPlayTransportMode) {
+        persist { it.copy(carPlayEngine = it.carPlayEngine.copy(transport = mode)) }
+    }
+
+    /** 车载热点频段偏好（自建热点使用；复用本机热点的频段由连接成功时保存的实际热点决定）。 */
+    fun onHotspotBandChange(band: CarPlayHotspotBand) {
+        persist { it.copy(preferredHotspotBand = band) }
+    }
+
+    fun onAutoStartChange(enabled: Boolean) {
+        persist { it.copy(autoStartCarPlay = enabled) }
+    }
+
+    fun onToggleAutoReconnect(device: PairedDeviceUi, enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching { settingsRepository.setAutoReconnect(device.key, enabled) }
+                .onFailure { e -> internal.update { it.copy(error = "保存失败：${e.message ?: "未知错误"}") } }
+        }
+    }
+
+    fun onRemoveDevice(device: PairedDeviceUi) {
+        viewModelScope.launch {
+            runCatching { settingsRepository.removeHistoryDevice(device.key) }
+                .onFailure { e -> internal.update { it.copy(error = "删除失败：${e.message ?: "未知错误"}") } }
+        }
+    }
+
+    // 显示与音频：本版仅页面占位（不改变实际行为、不持久化）。
+    fun onDisplayModeChange(mode: ScreenDisplayMode) {
+        internal.update { it.copy(displayMode = mode) }
+    }
+
+    fun onDrivingPositionChange(position: DrivingPosition) {
+        internal.update { it.copy(drivingPosition = position) }
+    }
+
+    fun onEchoCancellationChange(enabled: Boolean) {
+        internal.update { it.copy(echoCancellation = enabled) }
+    }
+
+    private fun persist(transform: (SettingInfo) -> SettingInfo) {
+        viewModelScope.launch {
+            val info = runCatching { settingsRepository.settingInfoFlow.first() }.getOrNull() ?: return@launch
+            runCatching { settingsRepository.saveSettingInfo(transform(info)) }
+                .onFailure { e -> internal.update { it.copy(error = "保存失败：${e.message ?: "未知错误"}") } }
+        }
+    }
+
+    // endregion
 
     private fun validate(form: SettingsForm): String? {
         val mac = form.bluetoothMac.trim()
@@ -228,9 +335,10 @@ class SettingsViewModel(
 class SettingsViewModelFactory(
     private val settingsRepository: SettingsRepository,
     private val carSystemFlow: Flow<CarSystemInfo>,
+    private val carPlayStatusFlow: Flow<CarPlayRunStatus>,
     private val themeOverride: ThemeMode? = null,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        SettingsViewModel(settingsRepository, carSystemFlow, themeOverride) as T
+        SettingsViewModel(settingsRepository, carSystemFlow, carPlayStatusFlow, themeOverride) as T
 }
