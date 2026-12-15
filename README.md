@@ -228,8 +228,10 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - 系统栏：`enableEdgeToEdge(statusBarStyle = dark(TRANSPARENT), navigationBarStyle = dark(TRANSPARENT))` + 根布局 `windowInsetsPadding(WindowInsets.safeDrawing)`，状态栏与手势/导航栏保持可见且内容不压到其下方。
 - 画面：`BoxWithConstraints` 用 `CarPlayTouchMapper.contentRect(...)` 算等比居中矩形，`SurfaceView` 尺寸与之匹配；`surfaceCreated` → `CarSystemRepository.attachProjectionSurface(surface)`，`surfaceDestroyed` → `detachProjectionSurface`（只解绑 Surface，不断会话）。
 - 触摸：`setOnTouchListener` 把 `MotionEvent` 经 `CarPlayTouchMapper.contacts(event, viewW, viewH, streamW, streamH)` 归一化后 `carSystem.sendCarPlayTouch(contacts)`；消费全部事件以保留多指手势。
-- 状态：`carPlayStatus`（已连接/正在连接/未连接/异常）+ `carPlayScreenActive`（起流前显示「正在等待 CarPlay 画面…」）；进入已连接页时 `requestProjectionAudioFocus()`；「断开连接」才结束 CarPlay 会话，返回键/左上角只离开页面、保留会话；`FLAG_KEEP_SCREEN_ON`。
-- 连接中（loading）：`runStatus.connecting` 且未连接时整页展示连接页——旋转圆环 + 渐变进度条（`connectProgress`）+ 三步进度「连接手机 / 建立 CarPlay 会话 / 显示 CarPlay 画面」（`connectSteps`）+ 当前阶段文案（`connectStageLabel`，蓝牙/热点/等待 iPhone/建立会话等）+ 当前设备信息 + 可展开的步骤列表；失败时展示错误原因与「返回首页」；连接成功后自动切换为投屏 Surface。
+- 布局：**无顶部栏**——不显示返回按钮、断开连接按钮与标题/状态文字；CarPlay 画面直接铺满 `safeDrawing` 安全区域（状态栏/导航栏仍可见且不遮挡画面）。系统返回键只离开页面、保留会话；断开连接在首页操作。
+- 生命周期：首页与投屏页都在 `onStart/onStop` 调 `CarSystemRepository.start()/stop()`；仓库用引用计数合并可见页面，投屏页打开时不会停掉方向盘按键与数据源，全部页面离开后才释放；连接中重复进入投屏页由 `HomeActivity` 的 `projectionAutoOpened` 防抖（仅在既未连接也未连接中时复位）。
+- 状态：`carPlayStatus`（已连接/正在连接/未连接/异常）+ `carPlayScreenActive`（起流前显示「正在等待 CarPlay 画面…」；超过 15s 仍未起流时追加提示，引导确认 iPhone 解锁并停留在 CarPlay 界面，或回首页断开重连）；进入已连接页时 `requestProjectionAudioFocus()`；`FLAG_KEEP_SCREEN_ON`。
+- 连接中（loading）：`runStatus.connecting` 且未连接时整页展示连接页——旋转圆环 + 渐变进度条（`connectProgress`）+ 三步进度「连接手机 / 建立 CarPlay 会话 / 显示 CarPlay 画面」（`connectSteps`）+ 当前阶段文案（`connectStageLabel`，蓝牙/热点/等待 iPhone/建立会话等）；失败时展示错误原因与「返回首页」；连接成功后自动切换为投屏 Surface。
 - 注意：`CarPlayMediaEngine` 的 `STREAM_TYPE_MAIN_SCREEN = 110` 在引擎里是 private 常量，app 侧以同值 `STREAM_MAIN_SCREEN = 110` 对齐。
 
 #### 设置页（`SettingsActivity`）
@@ -360,7 +362,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 | 文件 | 职责 |
 | --- | --- |
-| `ProjectionScreen.kt` | `ProjectionUiState(runStatus, screenActive)`、`ProjectionActions`（返回/断开/请求音频焦点/Surface 挂载与销毁/触摸/主流尺寸）、`CarPlayProjectionScreen`（SurfaceView 渲染 + 16:9 或竖屏等比 letterbox + 触摸归一化转发 + `safeDrawing` 避让）；未连接显示「尚未连接 CarPlay」与返回按钮 |
+| `ProjectionScreen.kt` | `ProjectionUiState(runStatus, screenActive)`、`ProjectionActions`（返回/断开/请求音频焦点/Surface 挂载与销毁/触摸/主流尺寸）、`CarPlayProjectionScreen`（无顶部栏；SurfaceView 渲染 + 16:9 或竖屏等比 letterbox + 触摸归一化转发 + `safeDrawing` 避让）；连接中/失败/未连接面板与「取消连接/返回首页」按钮；已连接未起流 15s 后追加解锁提示 |
 
 ### `core/vm/projection/` —— 投屏页 ViewModel
 

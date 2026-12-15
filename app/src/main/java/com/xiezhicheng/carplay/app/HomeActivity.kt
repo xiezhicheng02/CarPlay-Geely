@@ -201,7 +201,9 @@ class HomeActivity : ComponentActivity(), HomeActions {
                 if (status.connected && !projectionAutoOpened) {
                     projectionAutoOpened = true
                     openProjection()
-                } else if (!status.connected) {
+                } else if (!status.connected && !status.connecting) {
+                    // 只有真正结束连接（断开/失败）才允许下次连接再次自动进入投屏页；
+                    // 连接中 connected=false 不能重置，否则 RunningWireless 到达时会重复打开一次投屏页。
                     projectionAutoOpened = false
                 }
             }

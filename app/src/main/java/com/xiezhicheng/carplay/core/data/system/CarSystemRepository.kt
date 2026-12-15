@@ -86,13 +86,25 @@ class CarSystemRepository(context: Context, private val settings: SettingsReposi
     /** 唤起 Siri（方向盘麦克风键长按 / 首页 Siri 按钮）；无会话返回 false。 */
     fun requestSiri(): Boolean = protocolSource.requestSiri()
 
+    /**
+     * 首页与投屏页会同时处于任务栈中（Home onStart/onStop 与 Projection onStart/onStop 交错）：
+     * 用引用计数避免后打开的页面 onStart 在前一页面 onStop 之后被停掉，或投屏页打开时把方向盘按键/数据源停掉。
+     * 仅当第一个可见页面出现时启动数据源，最后一个可见页面离开时停止。
+     */
+    private var activeStarts = 0
+
     fun start() {
+        activeStarts += 1
+        if (activeStarts > 1) return
         androidSystemSource.startObserve()
         vehicleBridgeSource.startObserve()
         startSteeringObserve()
     }
 
     fun stop() {
+        if (activeStarts <= 0) return
+        activeStarts -= 1
+        if (activeStarts > 0) return
         androidSystemSource.stopObserve()
         vehicleBridgeSource.stopObserve()
         stopSteeringObserve()

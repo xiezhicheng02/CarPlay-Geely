@@ -4,7 +4,6 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,7 +25,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +50,7 @@ import com.xiezhicheng.carplay.core.view.design.HomeTheme
 import com.xiezhicheng.carplay.core.view.design.components.HomeGhostButton
 import com.xiezhicheng.carplay.core.view.design.components.HomePrimaryButton
 import com.xiezhicheng.carplay.core.view.design.components.HomeProgressBar
+import kotlinx.coroutines.delay
 
 /** 投屏页界面状态：会话运行状态 + 主屏画面是否已起流。 */
 data class ProjectionUiState(
@@ -70,12 +73,12 @@ interface ProjectionActions {
 /**
  * CarPlay 投屏页（主屏画面 + 连接中/失败状态）。
  *
- * - 顶部/底部不遮蔽系统状态栏与导航栏：透明系统栏 + 内容按 [WindowInsets.safeDrawing] 避让。
+ * - 无顶部栏：不显示返回按钮、断开按钮与标题/状态文字；画面直接铺满 [WindowInsets.safeDrawing] 安全区域。
  * - 连接中：显示 loading 环 + 当前阶段标题/消息 + 进度条 + 三步步进（连接手机 → 建立会话 → 显示画面）。
- * - 连接失败：显示失败原因，提供「重试连接」「返回首页」。
+ * - 连接失败：显示失败原因，提供「返回首页」。
  * - 画面：SurfaceView 按主屏流宽高比等比居中（黑边 letterbox），Surface 交给 [ProjectionActions] 绑定到引擎渲染。
  * - 触摸：MotionEvent → [CarPlayTouchMapper] 归一化点 → [ProjectionActions.onTouch] → 引擎 sendTouch。
- * - 返回键或左上角返回仅离开投屏页（保持会话）；「断开连接」才结束 CarPlay 会话。
+ * - 系统返回键仅离开投屏页（保持会话）；断开连接在首页操作。
  */
 @Composable
 fun CarPlayProjectionScreen(
@@ -99,42 +102,8 @@ fun CarPlayProjectionScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 顶部栏：内容位于 safeDrawing 内，不遮挡状态栏。
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .clickable(onClick = actions::onBack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(text = "←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "CarPlay 投屏", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = statusText(runStatus),
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 12.sp,
-                    )
-                }
-                if (connected) {
-                    HomeGhostButton(
-                        text = "断开连接",
-                        icon = null,
-                        compact = true,
-                        onClick = actions::onDisconnect,
-                    )
-                }
-            }
-
+            // 投屏页不再有顶部栏（返回/断开/标题文字均移除）：画面直接占满安全区域；
+            // 系统返回键可离开投屏页（保持会话），断开连接在首页操作。
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -168,6 +137,15 @@ private fun ProjectionSurface(
     screenActive: Boolean,
     streamSize: Pair<Int, Int>?,
 ) {
+    // 会话已建但 AirPlay 画面迟迟不来（如 iPhone 锁屏）时给出明确操作指引，避免无限转圈。
+    var waitedLong by remember { mutableStateOf(false) }
+    LaunchedEffect(screenActive) {
+        waitedLong = false
+        if (!screenActive) {
+            delay(15_000)
+            waitedLong = true
+        }
+    }
     BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val density = LocalDensity.current
         val (streamWidth, streamHeight) = streamSize ?: (1080 to 2400)
@@ -225,7 +203,10 @@ private fun ProjectionSurface(
                         .background(Color.Black.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    ) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(28.dp),
                             color = HomeTheme.colors.accent,
@@ -234,10 +215,19 @@ private fun ProjectionSurface(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "正在等待 CarPlay 画面…",
+                            text = if (waitedLong) "仍未收到 CarPlay 画面" else "正在等待 CarPlay 画面…",
                             color = Color.White.copy(alpha = 0.9f),
                             fontSize = 15.sp,
                         )
+                        if (waitedLong) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "请确认 iPhone 已解锁并停留在 CarPlay 界面；如仍无画面，请返回首页断开连接后重连",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
             }
@@ -408,11 +398,4 @@ private fun StepDot(state: ConnectStepState) {
                 .background(Color.White.copy(alpha = 0.10f)),
         )
     }
-}
-
-private fun statusText(runStatus: CarPlayRunStatus): String = when {
-    runStatus.connected -> "已连接"
-    runStatus.error -> "连接异常"
-    runStatus.connecting -> "正在连接…"
-    else -> "未连接"
 }
