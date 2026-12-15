@@ -45,6 +45,14 @@
             </intent-filter>
         </activity>
 
+        <!-- 设置页：查看信息（历史连接记录/当前热点探测）+ 编辑设备与热点配置；仅应用内打开，不导出 -->
+        <activity
+            android:name=".app.SettingsActivity"
+            android:exported="false"
+            android:label="设置"
+            android:theme="@style/Theme.CarPlayGeely"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- CarPlay 投屏页：全屏 Surface + 触摸转发；仅应用内打开，不导出 -->
         <activity
             android:name=".app.CarPlayProjectionActivity"

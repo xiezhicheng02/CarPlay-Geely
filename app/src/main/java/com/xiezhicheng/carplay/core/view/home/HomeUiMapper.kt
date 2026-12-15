@@ -106,7 +106,7 @@ object HomeUiMapper {
      * AUTO 主题的昼夜判定：按当日日出/日落本地时间。
      * 日出前或日落后为夜间；当天没有有效日出/日落数据时回退 06:00–18:00。
      */
-    private fun resolveNightAt(nowMs: Long, sunriseMs: Long, sunsetMs: Long): Boolean {
+    fun resolveNightAt(nowMs: Long, sunriseMs: Long, sunsetMs: Long): Boolean {
         val zone = ZoneId.systemDefault()
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         fun sameDay(ms: Long) = ms > 0 && Instant.ofEpochMilli(ms).atZone(zone).toLocalDate() == today

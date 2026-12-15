@@ -22,6 +22,8 @@ data class SettingInfo(
     val instrumentAreaConfig: CarPlayRenderAreaConfig = CarPlayRenderAreaConfig.Empty,
     // 最近一次 CarPlay 会话建立时间（毫秒）；0 表示未知（用于首页“上次连接 · N 天前”）
     val lastCarPlayConnectedAtMs: Long = 0L,
+    // 成功连接过的历史设备 + 对应热点快照（最新在前，最多 20 条；仅用于设置页“查看信息”）
+    val connectionHistory: List<ConnectionHistoryEntry> = emptyList(),
     // xcertplay 协议栈运行配置（读取/写入 xcertplay 所需参数）
     val carPlayEngine: CarPlayEngineSettings = CarPlayEngineSettings.Default,
     // xcertplay 身份与配对持久化（首次启动自动生成，配对后更新）
@@ -36,6 +38,7 @@ data class SettingInfo(
             mainHubAreaConfig = CarPlayRenderAreaConfig.Empty,
             instrumentAreaConfig = CarPlayRenderAreaConfig.Empty,
             lastCarPlayConnectedAtMs = 0L,
+            connectionHistory = emptyList(),
             carPlayEngine = CarPlayEngineSettings.Default,
             carPlayIdentity = CarPlayIdentitySettings.Empty
         )

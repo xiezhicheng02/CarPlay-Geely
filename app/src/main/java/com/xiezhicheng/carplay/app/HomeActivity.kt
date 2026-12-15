@@ -44,6 +44,7 @@ import com.xiezhicheng.carplay.core.model.CarPlayHotspotBand
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotMode
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotSecurity
 import com.xiezhicheng.carplay.core.model.SettingInfo
+import com.xiezhicheng.carplay.core.model.toConnectionHistoryEntry
 import com.xiezhicheng.carplay.core.model.UsbDeviceInfo
 import com.xiezhicheng.carplay.core.data.system.AppCarPlayHotspot
 import com.xiezhicheng.carplay.core.data.system.AppHotspotProbe
@@ -192,6 +193,20 @@ class HomeActivity : ComponentActivity(), HomeActions {
         if (intent?.getBooleanExtra("openProjection", false) == true) {
             projectionAutoOpened = true
             openProjection()
+        }
+        // 调试入口：注入/清空历史连接记录样例，用于预览设置页「历史连接记录」列表
+        // （adb shell am start ... --ez seedHistory true / --ez clearHistory true）。
+        if (intent?.getBooleanExtra("seedHistory", false) == true) {
+            lifecycleScope.launch {
+                container.settings.saveConnectionHistory(
+                    com.xiezhicheng.carplay.core.data.demo.DebugSeed.sampleHistory(),
+                )
+            }
+        }
+        if (intent?.getBooleanExtra("clearHistory", false) == true) {
+            lifecycleScope.launch {
+                container.settings.saveConnectionHistory(emptyList())
+            }
         }
         // 调试入口：预览「忘记设备」确认弹窗（adb shell am start ... --ez showForget true）。
         if (intent?.getBooleanExtra("showForget", false) == true) {
@@ -574,13 +589,13 @@ class HomeActivity : ComponentActivity(), HomeActions {
         lifecycleScope.launch {
             val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
             runCatching {
-                container.settings.saveSettingInfo(
-                    info.copy(
-                        carPlayEngine = engineWithActualHotspot(target.engine),
-                        bluetoothDeviceInfo = target.bluetooth,
-                        usbDeviceInfo = target.usb,
-                    ),
+                val saved = info.copy(
+                    carPlayEngine = engineWithActualHotspot(target.engine),
+                    bluetoothDeviceInfo = target.bluetooth,
+                    usbDeviceInfo = target.usb,
                 )
+                container.settings.saveSettingInfo(saved)
+                container.settings.appendConnectionHistory(saved.toConnectionHistoryEntry())
             }
         }
     }
@@ -652,7 +667,11 @@ class HomeActivity : ComponentActivity(), HomeActions {
     // endregion
 
     override fun onOpenSettings() {
-        toast("设置页开发中")
+        val intent = Intent(this, SettingsActivity::class.java)
+        viewModel.themeOverrideOrNull()?.let { override ->
+            intent.putExtra(SettingsActivity.EXTRA_THEME_OVERRIDE, override.name)
+        }
+        startActivity(intent)
     }
 
     override fun onOpenMediaAccessSettings() {

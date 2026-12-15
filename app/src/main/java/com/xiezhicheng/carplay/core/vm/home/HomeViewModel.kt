@@ -77,4 +77,7 @@ class HomeViewModel(
     fun toggleTheme(currentlyDark: Boolean) {
         themeOverride.value = if (currentlyDark) ThemeMode.LIGHT else ThemeMode.DARK
     }
+
+    /** 当前会话的手动主题覆盖（null = 跟随日出/日落）；打开设置页时带过去以保持风格一致。 */
+    fun themeOverrideOrNull(): ThemeMode? = themeOverride.value
 }

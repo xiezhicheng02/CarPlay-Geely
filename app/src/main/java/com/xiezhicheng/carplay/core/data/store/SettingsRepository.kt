@@ -21,6 +21,9 @@ import com.xiezhicheng.carplay.core.model.CarPlayLockdownRecord
 import com.xiezhicheng.carplay.core.model.CarPlayMfiMode
 import com.xiezhicheng.carplay.core.model.CarPlayRenderAreaConfig
 import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
+import com.xiezhicheng.carplay.core.model.ConnectionHistoryCodec
+import com.xiezhicheng.carplay.core.model.ConnectionHistoryEntry
+import com.xiezhicheng.carplay.core.model.mergeConnectionHistory
 import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
 import com.xiezhicheng.carplay.core.model.UsbDeviceInfo
@@ -58,6 +61,7 @@ class SettingsRepository(private val context: Context) {
     private val KEY_MAIN_VP_HEIGHT = intPreferencesKey("main_vp_height")
     private val KEY_MAIN_VP_SYNC_NIGHT = booleanPreferencesKey("main_vp_sync_night")
     private val KEY_LAST_CARPLAY_AT = longPreferencesKey("last_carplay_at")
+    private val KEY_CONNECTION_HISTORY = stringPreferencesKey("connection_history")
     private val KEY_INST_VP_LEFT = intPreferencesKey("inst_vp_left")
     private val KEY_INST_VP_TOP = intPreferencesKey("inst_vp_top")
     private val KEY_INST_VP_WIDTH = intPreferencesKey("inst_vp_width")
@@ -222,6 +226,7 @@ class SettingsRepository(private val context: Context) {
             mainHubAreaConfig = mainHubAreaConfig,
             instrumentAreaConfig = instrumentAreaConfig,
             lastCarPlayConnectedAtMs = prefs[KEY_LAST_CARPLAY_AT] ?: 0L,
+            connectionHistory = ConnectionHistoryCodec.decode(prefs[KEY_CONNECTION_HISTORY] ?: ""),
             carPlayEngine = engine,
             carPlayIdentity = identity,
         )
@@ -347,6 +352,21 @@ class SettingsRepository(private val context: Context) {
     /** 更新“上次连接时间”（毫秒），用于首页“上次连接 · N 天前”。 */
     suspend fun saveLastCarPlayConnectedAt(timestampMs: Long) {
         context.settingsDataStore.edit { prefs -> prefs[KEY_LAST_CARPLAY_AT] = timestampMs }
+    }
+
+    /** 追加/更新一条成功连接的历史记录（同设备+通道+热点去重，最多 20 条，最新在前）。 */
+    suspend fun appendConnectionHistory(entry: ConnectionHistoryEntry) {
+        context.settingsDataStore.edit { prefs ->
+            val current = ConnectionHistoryCodec.decode(prefs[KEY_CONNECTION_HISTORY] ?: "")
+            prefs[KEY_CONNECTION_HISTORY] = ConnectionHistoryCodec.encode(mergeConnectionHistory(current, entry))
+        }
+    }
+
+    /** 覆盖写入历史记录（设置页编辑后保存）。 */
+    suspend fun saveConnectionHistory(history: List<ConnectionHistoryEntry>) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[KEY_CONNECTION_HISTORY] = ConnectionHistoryCodec.encode(history)
+        }
     }
 
     /**
