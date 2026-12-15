@@ -1,5 +1,12 @@
 package com.xiezhicheng.carplay.core.data.system
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.util.Log
 import com.shilapi.xcertplay.airplay.AirPlaySession
@@ -21,6 +28,7 @@ import com.xiezhicheng.carplay.core.model.CarPlayInfo
 import com.xiezhicheng.carplay.core.model.CarPlayPhoneInfo
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,11 +92,13 @@ class CarPlayProtocolSource(
 
         override fun onSessionEnded(session: AirPlaySession) {
             onCarPlayDisconnected()
+            releaseHotspot()
             _status.value = CarPlayRunStatus(message = "CarPlay 已断开")
         }
 
         override fun onTransportError(message: String) {
             onCarPlayDisconnected()
+            cleanupFailedSession()
             _status.value = CarPlayRunStatus(message = "CarPlay 传输错误：$message", error = true)
         }
     }
@@ -116,6 +126,21 @@ class CarPlayProtocolSource(
                     .onFailure { Log.w(TAG, "persist identity failed", it) }
             }
             val engine = info.carPlayEngine
+            if (engine.transport == com.xiezhicheng.carplay.core.model.CarPlayTransportMode.WIRELESS &&
+                engine.hotspotMode == com.xiezhicheng.carplay.core.model.CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT
+            ) {
+                // 先等 iPhone 蓝牙连上本机（CarPlay 无线需要 iPhone 先与本机建立蓝牙连接，再开 RFCOMM/iAP2）。
+                if (!awaitIphoneBluetooth()) {
+                    val name = localBluetoothName()
+                    Log.w(TAG, "iphone bluetooth not connected; abort wireless connect")
+                    _status.value = CarPlayRunStatus(
+                        message = "iPhone 蓝牙未连接：请先在 iPhone 的蓝牙设置里连接「$name」，再点连接",
+                        error = true,
+                    )
+                    return@launch
+                }
+                Log.i(TAG, "iphone bluetooth connected")
+            }
             val appHotspotCredentials = if (
                 engine.transport == com.xiezhicheng.carplay.core.model.CarPlayTransportMode.WIRELESS &&
                 engine.hotspotMode == com.xiezhicheng.carplay.core.model.CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT
@@ -123,6 +148,7 @@ class CarPlayProtocolSource(
                 val hotspot = AppCarPlayHotspot(context)
                 appHotspot = hotspot
                 runCatching { withContext(Dispatchers.IO) { hotspot.start() } }
+                    .onSuccess { creds -> Log.i(TAG, "app hotspot started ssid=${creds.ssid} band=${creds.band}") }
                     .getOrElse { error ->
                         Log.e(TAG, "start app hotspot failed", error)
                         hotspot.stop()
@@ -182,7 +208,13 @@ class CarPlayProtocolSource(
                     pairings = pairings,
                     listener = sessionListener,
                     media = CarPlayMediaEngine(sink = NoOpMediaSink, microphoneEnabled = false),
-                    reportStatus = { newStatus -> _status.value = describe(newStatus) },
+                    reportStatus = { newStatus ->
+                        _status.value = describe(newStatus)
+                        Log.i(TAG, "engine status=$newStatus -> ${_status.value.message}")
+                        if (newStatus is CarPlayStatus.Failed) {
+                            cleanupFailedSession()
+                        }
+                    },
                     loadPairRecord = { currentLockdown },
                     savePairRecord = { record ->
                         currentLockdown = record
@@ -207,6 +239,67 @@ class CarPlayProtocolSource(
                 _status.value = CarPlayRunStatus(message = "CarPlay 启动失败：${error.message ?: error.javaClass.simpleName}", error = true)
             }
         }
+    }
+
+    /** Failed 状态后释放控制器与热点，允许用户再次点击「连接」重试。 */
+    private fun cleanupFailedSession() {
+        val oldController = controller
+        controller = null
+        releaseHotspot()
+        if (oldController != null) {
+            scope.launch(Dispatchers.IO) { runCatching { oldController.close() } }
+        }
+    }
+
+    private fun releaseHotspot() {
+        val old = appHotspot
+        appHotspot = null
+        if (old != null) {
+            scope.launch(Dispatchers.IO) { runCatching { old.stop() } }
+        }
+    }
+
+    /** 等 iPhone 与本机蓝牙建立连接（CarPlay 无线前置条件），最多 60 秒；期间通过 status 提示用户。 */
+    private suspend fun awaitIphoneBluetooth(): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + IPHONE_BLUETOOTH_WAIT_MILLIS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (isIphoneBluetoothConnected()) return true
+            _status.value = CarPlayRunStatus(
+                connecting = true,
+                message = "等待 iPhone 连接本机蓝牙（${localBluetoothName()}）…",
+            )
+            delay(1_000L)
+        }
+        return isIphoneBluetoothConnected()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun isIphoneBluetoothConnected(): Boolean {
+        val manager = context.getSystemService(BluetoothManager::class.java) ?: return false
+        val adapter = runCatching { manager.adapter }.getOrNull() ?: return false
+        if (!runCatching { adapter.isEnabled }.getOrDefault(false)) return false
+        val bonded = runCatching { adapter.bondedDevices }.getOrNull().orEmpty()
+            .filter { runCatching { it.bluetoothClass?.deviceClass == BluetoothClass.Device.PHONE_SMART }.getOrDefault(false) }
+        if (bonded.isEmpty()) return false
+        val connected = buildSet {
+            for (profile in intArrayOf(BluetoothProfile.HEADSET, BluetoothProfile.A2DP)) {
+                runCatching { manager.getConnectedDevices(profile) }.getOrNull().orEmpty()
+                    .forEach { d -> runCatching { d.address }.getOrNull()?.let(::add) }
+            }
+            for (d in bonded) {
+                val linked = runCatching {
+                    BluetoothDevice::class.java.getMethod("isConnected").invoke(d) as? Boolean == true
+                }.getOrDefault(false)
+                if (linked) runCatching { d.address }.getOrNull()?.let(::add)
+            }
+        }
+        return bonded.any { d -> runCatching { d.address }.getOrNull() in connected }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun localBluetoothName(): String {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        return runCatching { adapter?.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "本机蓝牙"
     }
 
     /** 停止会话并释放控制器资源。 */
@@ -275,5 +368,6 @@ class CarPlayProtocolSource(
 
     private companion object {
         const val TAG = "CarPlayProtocol"
+        const val IPHONE_BLUETOOTH_WAIT_MILLIS = 60_000L
     }
 }
