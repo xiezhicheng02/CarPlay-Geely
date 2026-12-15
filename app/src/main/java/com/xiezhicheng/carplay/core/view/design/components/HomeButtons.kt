@@ -48,7 +48,7 @@ fun HomePrimaryButton(
             .height(54.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick),
-        color = if (enabled) colors.accent else colors.accentSoft,
+        color = if (enabled) colors.accent else colors.surfaceMuted,
         shape = RoundedCornerShape(14.dp),
     ) {
         Row(
@@ -60,14 +60,14 @@ fun HomePrimaryButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = if (enabled) Color.White else colors.textTertiary,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
             }
             Text(
                 text = text,
-                color = Color.White,
+                color = if (enabled) Color.White else colors.textTertiary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
             )

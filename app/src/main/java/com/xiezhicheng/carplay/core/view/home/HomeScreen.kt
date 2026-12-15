@@ -37,6 +37,8 @@ fun HomeScreen(
     actions: HomeActions,
     onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier,
+    wizard: ConnectWizardUi? = null,
+    wizardCallbacks: ConnectWizardCallbacks = ConnectWizardCallbacks(),
 ) {
     val colors = HomeTheme.colors
 
@@ -116,6 +118,9 @@ fun HomeScreen(
                             fillHeight = true,
                         )
                     }
+                }
+                if (wizard != null) {
+                    ConnectWizardOverlay(wizard = wizard, callbacks = wizardCallbacks)
                 }
             }
         }
