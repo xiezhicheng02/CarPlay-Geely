@@ -48,10 +48,14 @@ import com.xiezhicheng.carplay.core.model.UsbDeviceInfo
 import com.xiezhicheng.carplay.core.data.system.AppCarPlayHotspot
 import com.xiezhicheng.carplay.core.data.system.AppHotspotProbe
 import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
+import com.xiezhicheng.carplay.core.model.forgetSavedDevice
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.xiezhicheng.carplay.core.view.home.ConnectWizardCallbacks
 import com.xiezhicheng.carplay.core.view.home.ConnectWizardDevice
 import com.xiezhicheng.carplay.core.view.home.ConnectWizardUi
+import com.xiezhicheng.carplay.core.view.home.ForgetDeviceCallbacks
+import com.xiezhicheng.carplay.core.view.home.ForgetDeviceUi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +77,20 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
     /** 连接向导（弹窗）状态；null 表示不显示。 */
     private var wizard by mutableStateOf<ConnectWizardUi?>(null)
+
+    /** 复用失败确认弹窗状态；null 表示不显示。 */
+    private var forgetDialog by mutableStateOf<ForgetDeviceUi?>(null)
+
+    /** 本次连接若为自动复用上次配置，记录用于失败时的「忘记设备」确认。 */
+    private var reuseAttempt: ForgetDeviceUi? = null
+
+    /** 回滚配置的异步任务；确认「忘记设备」前先等它落盘，避免旧配置覆盖清空结果。 */
+    private var rollbackJob: Job? = null
+
+    private val forgetCallbacks = ForgetDeviceCallbacks(
+        onConfirm = { confirmForgetDevice() },
+        onCancel = { forgetDialog = null },
+    )
 
     private val wizardCallbacks = ConnectWizardCallbacks(
         onSelect = { device -> wizard = wizard?.copy(selectedAddress = device.address) },
@@ -152,8 +170,15 @@ class HomeActivity : ComponentActivity(), HomeActions {
             carSystem.carPlayStatus.collect { status ->
                 if (status.connected) {
                     commitPendingConfig()
+                    reuseAttempt = null
                 } else if (status.error) {
                     rollbackPendingConfig()
+                    val failedReuse = reuseAttempt
+                    reuseAttempt = null
+                    if (failedReuse != null) {
+                        // 自动复用上次配置失败：回退到「从头开始/忘记该设备」，先弹窗让用户确认。
+                        forgetDialog = failedReuse
+                    }
                 }
                 if (status.connected && !projectionAutoOpened) {
                     projectionAutoOpened = true
@@ -167,6 +192,15 @@ class HomeActivity : ComponentActivity(), HomeActions {
         if (intent?.getBooleanExtra("openProjection", false) == true) {
             projectionAutoOpened = true
             openProjection()
+        }
+        // 调试入口：预览「忘记设备」确认弹窗（adb shell am start ... --ez showForget true）。
+        if (intent?.getBooleanExtra("showForget", false) == true) {
+            forgetDialog = ForgetDeviceUi(
+                deviceName = "xiezciPhone",
+                hotspotSsid = "CarPlay-Geely",
+                mode = "MANUAL",
+                message = "复用本机热点「CarPlay-Geely」连接失败",
+            )
         }
 
         setContent {
@@ -188,6 +222,8 @@ class HomeActivity : ComponentActivity(), HomeActions {
                     onToggleTheme = { viewModel.toggleTheme(currentlyDark = dark) },
                     wizard = wizard,
                     wizardCallbacks = wizardCallbacks,
+                    forgetDialog = forgetDialog,
+                    forgetCallbacks = forgetCallbacks,
                 )
             }
         }
@@ -227,6 +263,8 @@ class HomeActivity : ComponentActivity(), HomeActions {
     override fun onConnect() {
         lifecycleScope.launch {
             wizard = null
+            forgetDialog = null
+            reuseAttempt = null
             if (pendingActive) rollbackPendingConfig()
             // 第一步：检测 USB，并区分 Apple iPhone 与其他 USB 设备。
             val iphone = appleIphoneUsbDevices().firstOrNull()
@@ -331,6 +369,12 @@ class HomeActivity : ComponentActivity(), HomeActions {
                             hotspotInterfaceName = existingAp.name,
                         ),
                         btDevice = last,
+                        reuse = ForgetDeviceUi(
+                            deviceName = displayName(last),
+                            hotspotSsid = reuseSsid,
+                            mode = "MANUAL",
+                            message = "复用本机热点「$reuseSsid」连接失败",
+                        ),
                     )
                     return@launch
                 }
@@ -343,6 +387,12 @@ class HomeActivity : ComponentActivity(), HomeActions {
                             hotspotMode = CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT,
                         ),
                         btDevice = last,
+                        reuse = ForgetDeviceUi(
+                            deviceName = displayName(last),
+                            hotspotSsid = "",
+                            mode = "LOCAL_ONLY",
+                            message = "使用上次连接的手机「${displayName(last)}」并自建热点失败",
+                        ),
                     )
                     return@launch
                 }
@@ -453,7 +503,35 @@ class HomeActivity : ComponentActivity(), HomeActions {
                 hotspotInterfaceName = if (manual) current.interfaceName.trim() else "",
                 hotspotInterfaceCode = if (manual) current.interfaceCode.trim() else "",
             )
-            beginConnect(info = info, engine = engine, btDevice = device)
+            beginConnect(
+                info = info,
+                engine = engine,
+                btDevice = device,
+                // 向导里选择「复用本机热点」也属于复用上次/现有热点配置：失败时提示忘记该设备。
+                reuse = if (manual) {
+                    ForgetDeviceUi(
+                        deviceName = displayName(device),
+                        hotspotSsid = ssid,
+                        mode = "MANUAL",
+                        message = "复用本机热点「$ssid」连接失败",
+                    )
+                } else {
+                    null
+                },
+            )
+        }
+    }
+
+    /** 复用失败确认：删除无法复用的设备/热点/配对配置（从头开始），然后重新走连接探测。 */
+    private fun confirmForgetDevice() {
+        forgetDialog = null
+        reuseAttempt = null
+        lifecycleScope.launch {
+            // 先等回滚落盘，避免旧配置在清空之后覆盖回来。
+            runCatching { rollbackJob?.join() }
+            val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
+            runCatching { container.settings.saveSettingInfo(info.forgetSavedDevice()) }
+            onConnect()
         }
     }
 
@@ -463,7 +541,9 @@ class HomeActivity : ComponentActivity(), HomeActions {
         engine: CarPlayEngineSettings,
         btDevice: BluetoothDevice? = null,
         usbDevice: UsbDeviceInfo? = null,
+        reuse: ForgetDeviceUi? = null,
     ) {
+        reuseAttempt = reuse
         lifecycleScope.launch {
             val repo = container.settings
             val bt = btDevice?.let {
@@ -529,7 +609,7 @@ class HomeActivity : ComponentActivity(), HomeActions {
         pendingActive = false
         pendingPrevious = null
         pendingTarget = null
-        lifecycleScope.launch {
+        rollbackJob = lifecycleScope.launch {
             val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
             runCatching {
                 container.settings.saveSettingInfo(

@@ -79,6 +79,49 @@ fun HomePrimaryButton(
     }
 }
 
+/** 危险操作主按钮：删除配置、断开连接确认等（红色）。 */
+@Composable
+fun HomeDangerButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = HomeTheme.colors
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        color = if (enabled) colors.danger else colors.surfaceMuted,
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (enabled) Color.White else colors.textTertiary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                color = if (enabled) Color.White else colors.textTertiary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
 /** 次级按钮：设置、断开连接等。 */
 @Composable
 fun HomeGhostButton(

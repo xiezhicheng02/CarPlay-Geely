@@ -39,6 +39,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     wizard: ConnectWizardUi? = null,
     wizardCallbacks: ConnectWizardCallbacks = ConnectWizardCallbacks(),
+    forgetDialog: ForgetDeviceUi? = null,
+    forgetCallbacks: ForgetDeviceCallbacks = ForgetDeviceCallbacks(),
 ) {
     val colors = HomeTheme.colors
 
@@ -121,6 +123,9 @@ fun HomeScreen(
                 }
                 if (wizard != null) {
                     ConnectWizardOverlay(wizard = wizard, callbacks = wizardCallbacks)
+                }
+                if (forgetDialog != null) {
+                    ForgetDeviceOverlay(ui = forgetDialog, callbacks = forgetCallbacks)
                 }
             }
         }

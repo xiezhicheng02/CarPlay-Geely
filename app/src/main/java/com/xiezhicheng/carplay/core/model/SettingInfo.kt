@@ -251,3 +251,32 @@ data class UsbDeviceInfo(
         val Empty = UsbDeviceInfo()
     }
 }
+
+/**
+ * 忘记已保存的设备配置（热点复用失败回退"从头开始"）：
+ * 清除上次手机（蓝牙）、USB 设备、热点信息与 CarPlay 配对记录（pairings/lockdown），
+ * 保留主题/渲染区域、MFi 身份密钥（pairingId/privateKey/publicKey）与引擎其余参数。
+ */
+fun SettingInfo.forgetSavedDevice(): SettingInfo {
+    val resetEngine = carPlayEngine.copy(
+        transport = CarPlayTransportMode.WIRELESS,
+        hotspotMode = CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT,
+        hotspotSsid = "",
+        hotspotPassword = "",
+        hotspotBand = CarPlayHotspotBand.AUTO,
+        hotspotChannel = 0,
+        hotspotSecurity = CarPlayHotspotSecurity.WPA2,
+        hotspotInterfaceName = "",
+        hotspotInterfaceCode = "",
+    )
+    return copy(
+        bluetoothDeviceInfo = BluetoothDeviceInfo.Empty,
+        usbDeviceInfo = UsbDeviceInfo.Empty,
+        lastCarPlayConnectedAtMs = 0L,
+        carPlayEngine = resetEngine,
+        carPlayIdentity = carPlayIdentity.copy(
+            pairings = emptyMap(),
+            lockdownRecord = null,
+        ),
+    )
+}

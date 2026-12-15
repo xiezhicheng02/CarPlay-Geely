@@ -11,7 +11,7 @@
 | 项 | 状态 |
 |---|---|
 | 工程状态 | 可编译：`:app:assembleDebug`、`:engine:assembleDebug`、`:vehicle-api:assembleDebug`、`:vehicle-bridge:assembleDebug`、`:app:lintDebug` 通过 |
-| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡）、`core/vm/home` 首页 ViewModel |
+| 已完成 | 工程骨架、依赖装配、`core/model` 数据模型、`core/data/store` 持久化、`core/data/system` 三个数据源（Android 系统源已实现，含屏幕/定位/媒体；车辆桥 FX11 已接通）、`core/view/design` 设计系统、`core/view/home` 首页（亮/暗双主题、未连接态三卡）、`core/vm/home` 首页 ViewModel、投屏页（`core/view/projection` + `core/vm/projection`，`CarPlayProjectionActivity` 仅宿主）、连接探测流程（USB 识别 / 热点探测·复用·自建·手动兜底 / 成功才保存 / 复用失败弹窗忘记设备） |
 | 下一步 | **2026-12-14 起接入 CarPlay 实时投屏**（USB 有线优先，计划见「路线图：CarPlay 实时接入」）；`feature/*` 各屏与 `navigation` 随实车联调补齐 |
 
 首页按设计稿实现（`core/view/home`）：**顶部信息已并入车辆信息卡**（首行是大号时钟 + 星期·日期 + 真实位置/天气 + 亮暗切换），其下默认展示 **3 列 × 2 项** 车辆统计（车速/转速、剩余续航/平均油耗、总里程/车窗为第 1 页，左右滑动查看空调/灯光/胎压/车门），位置/天气来自 `LocationWeatherSource`（Geocoder + Open-Meteo，需定位权限）；CarPlay 卡与媒体卡各占剩余高度的一半。媒体卡的标题/歌手/歌词、进度与控制按钮居中；播放键为蓝色圆形按钮，上一首/下一首/音量用无底色图标（与设计稿一致）；音量默认收起，点击后在控制行内展开一条 2dp 细滑条（8dp 小圆点指示进度）；页面背景由 `drawBehind` 绘制竖向渐变与光晕，窗口 inset 交给 `safeDrawingPadding()`，避免遮挡系统状态栏。三张卡片均为自适应高度，不再使用固定 `heightIn(min=…)`。亮/暗效果见 `docs/screenshots/home-light.png`、`docs/screenshots/home-dark.png`。
@@ -209,13 +209,14 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 |---|---|
 | `CarPlayGeelyApp` | `Application.onCreate` 里创建 `AppContainer`，只跑一次 |
 | `HomeActivity` | 唯一 launcher Activity，`enableEdgeToEdge()` + `setContent { CarPlayGeelyTheme { ... } }` |
-| `CarPlayProjectionActivity` | CarPlay 投屏页：SurfaceView 渲染主屏流 + 触摸转发；顶部/底部保留系统状态栏、导航栏（透明系统栏 + `WindowInsets.safeDrawing` 避让，内容不被遮挡） |
+| `CarPlayProjectionActivity` | 仅宿主：`KEEP_SCREEN_ON` + 透明系统栏 + 主题 + 生命周期；投屏 UI 在 `core/view/projection/ProjectionScreen.kt`，状态由 `core/vm/projection/ProjectionViewModel.kt` 聚合 |
 | `AppContainer` | 应用级依赖容器：持有 `SettingsRepository`（启动即预热 DataStore）与 `CarSystemRepository` |
 
-约定：将来新增 Activity 一律放 `app/`；`setContent` 里只做"主题 + 根导航"，不写界面细节。
+约定：将来新增 Activity 一律放 `app/`；`setContent` 里只做"主题 + 根导航"，不写界面细节。每屏沿用首页分层：`core/view/<屏>`（UiState / Actions / UI）+ `core/vm/<屏>`（ViewModel），Activity 只实现 Actions 与宿主职责。
 
 #### CarPlay 投屏页（`CarPlayProjectionActivity`）
 
+- 分层：页面与交互在 `core/view/projection/ProjectionScreen.kt`（`CarPlayProjectionScreen`、`ProjectionUiState`、`ProjectionActions`），状态由 `core/vm/projection/ProjectionViewModel.kt` 聚合 `carPlayStatus` + `carPlayScreenActive`；Activity 只做宿主（透明系统栏/常亮/主题/生命周期/实现 Actions）。
 - 入口：首页已连接 CarPlay 后自动打开；或已连接卡片右上角「投屏」按钮；`adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez openProjection true` 可在无 iPhone 时直接预览页面。
 - 系统栏：`enableEdgeToEdge(statusBarStyle = dark(TRANSPARENT), navigationBarStyle = dark(TRANSPARENT))` + 根布局 `windowInsetsPadding(WindowInsets.safeDrawing)`，状态栏与手势/导航栏保持可见且内容不压到其下方。
 - 画面：`BoxWithConstraints` 用 `CarPlayTouchMapper.contentRect(...)` 算等比居中矩形，`SurfaceView` 尺寸与之匹配；`surfaceCreated` → `CarSystemRepository.attachProjectionSurface(surface)`，`surfaceDestroyed` → `detachProjectionSurface`（只解绑 Surface，不断会话）。
@@ -312,6 +313,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | `HomeActions.kt` | 交互接口（连接/设置/媒体控制/授权/电话/Siri），Activity 实现，Compose 只调用 |
 | `HomeScreen.kt` | 页面骨架 + 亮/暗 Preview，负责布局与滚动，不持业务状态 |
 | `HomeCards.kt` | 顶部状态、车辆概览、CarPlay 卡（未连接/已连接面板）、媒体卡等组合组件 |
+| `ForgetDeviceDialog.kt` | 复用失败「忘记设备」确认弹窗：`ForgetDeviceUi` / `ForgetDeviceCallbacks` / `ForgetDeviceOverlay`（480dp 卡片，取消 / 红色「删除并重新连接」） |
 
 ### `core/vm/home/` —— 首页 ViewModel
 
@@ -320,15 +322,27 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | `HomeViewModel.kt` | `combine` 三路 Flow + 每秒 ticker，`stateIn(WhileSubscribed(5s))`；`toggleTheme()` 写回 DataStore |
 | `HomeViewModelFactory.kt` | 注入 `CarSystemRepository` 的 Flow、`SettingsRepository`、Actions、媒体授权 Flow |
 
+### `core/view/projection/` —— 投屏页（状态/动作 + UI）
+
+| 文件 | 职责 |
+| --- | --- |
+| `ProjectionScreen.kt` | `ProjectionUiState(runStatus, screenActive)`、`ProjectionActions`（返回/断开/请求音频焦点/Surface 挂载与销毁/触摸/主流尺寸）、`CarPlayProjectionScreen`（SurfaceView 渲染 + 16:9 或竖屏等比 letterbox + 触摸归一化转发 + `safeDrawing` 避让）；未连接显示「尚未连接 CarPlay」与返回按钮 |
+
+### `core/vm/projection/` —— 投屏页 ViewModel
+
+| 文件 | 职责 |
+| --- | --- |
+| `ProjectionViewModel.kt` | `combine(carPlayStatus, carPlayScreenActive)` → `ProjectionUiState`，`stateIn(WhileSubscribed(5s))`；`ProjectionViewModelFactory` 注入 `CarSystemRepository` |
+
 ### `core/view/design/` —— 设计系统
 
-文件 `Color.kt` / `Type.kt` / `Theme.kt`，目前仍是 Android Studio 模板（Material 紫 + `dynamicColor = true`）。**这是待办**，目标规范：
+文件 `Color.kt` / `Type.kt` / `Theme.kt` / `AppIcons.kt` / `HomeIcon.kt` + `components/`（`HomeCard`、`HomeButtons`、`StatItem`、`Badges`、`Progress`、`SettingsComponents`）。约定：
 
-1. 强调色只有一个：`#5B9BFF`；其他颜色只做层级/描边；
+1. 强调色只有一个（日夜各一档）；其他颜色只做层级/描边；
 2. 夜间模式是同一色相降明度，不换色相；
 3. 白天用弥散阴影分层，夜间用 1px 描边 + 极淡冷光分层；
-4. **关闭 `dynamicColor`**（车机要固定品牌视觉，不能被壁纸染色）；
-5. 组件不读 `R`，文案由调用方传入。
+4. 关闭 `dynamicColor`（固定品牌视觉，不被壁纸染色）；
+5. 组件不读 `R`，文案由调用方传入；图标为手写 `ImageVector`，不依赖图片资源。
 
 ### `res/` 与 Manifest
 
@@ -461,6 +475,10 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
      - 注：Android 不向第三方 App 开放读取系统热点密码，复用热点时需要上次保存的 SSID/密码；读不到则走第 3 步手填。
   3. **手动配置兜底**：任何一步无法直接复用/自建（无 AP 且无法自建、或热点信息缺失）时，弹连接向导第 2 步让用户填写热点 SSID、密码、网卡名称（如 `ap0`）与网卡编码（非必填），第 1 步选择已配对 iPhone（显示已连接/未连接，预选上次手机）。
   - **保存与复用**：只有在连接成功（`carPlayStatus == connected`）时才把本次配置（USB 设备信息 / 蓝牙手机 / 热点 SSID、密码、频段、网卡名称与编码 / transport）写入 DataStore；连接失败/出错则回滚到连接前快照。下次点击「连接」时：USB 识别到同一 Apple 设备 → 直接有线；无线时若上次手机已连接 → 直接用上次保存的热点配置连接；若 AP 仍在运行但 SSID 匹配上次保存值 → 复用；否则再走向导。`LOCAL_ONLY` 成功后会把系统实际分配的 SSID/密码/频段/信道回写到 `carPlayEngine.hotspot*`，供下次 AP 复用时匹配。
+   - **复用失败回退（忘记设备）**：复用上次保存的热点/手机配置连接失败并回滚后，弹「删除无法复用的配置？」确认窗（显示手机 / 热点 / 方式与失败原因）：
+     - 「取消」：保留已保存配置与配对，用户可稍后重试（如先连 iPhone 蓝牙再点连接）；
+     - 「删除并重新连接」：`SettingInfo.forgetSavedDevice()` 清空手机 / USB / 热点字段与配对记录（保留 MFi 身份密钥、主题、主机 MAC 等引擎参数），随后自动重新走「连接」探测，从选手机/热点配置开始。
+     - 调试入口：`adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez showForget true` 预览确认弹窗。
   - `CarPlayProtocolSource` 负责 `CarPlayController` 生命周期；无线连接前会等 iPhone 蓝牙连上（最长 60s，期间不启动热点，超时提示并清理热点）。无已配对设备时仍走配对引导（开启 2 分钟可发现 + 跳系统蓝牙设置）。
 - **热点由 app 自建（engine 0 改动）**：`core/data/system/AppCarPlayHotspot.kt` 用 `WifiManager.startLocalOnlyHotspot` 启动系统热点并读回实际 SSID/密码/频段/信道/安全类型；启动前持有 `WifiManager.MulticastLock`（tag `carplay-app-hotspot-mdns`，`CHANGE_WIFI_MULTICAST_STATE`）保证 Bonjour/mDNS 组播收包，`stop()` 时释放；随后 `CarPlayConfigMapper` 把引擎映射为 `WirelessHotspotMode.MANUAL`（`ManualHotspotManager` 只附着已运行热点，不创建热点），`engine` 模块保持与 upstream `4629dd1` 完全一致。MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`ManualHotspotManager.findLocalHotspotInterface()` 按 `ap*`/softap 优先并在 `isUsableInterface` 排除 `dummy*`/primary，IPv4 host 即返回。
 - **当前行为（已验证）**：手机 02:34 点「连接」→ 日志 `hotspot backend=LocalOnlyHotspot iface=ap0 host=192.168.110.103` → `airplay connection accepted from /192.168.110.96` → pair-setup/pair-verify → 首页显示「CarPlay • 投屏中」「断开连接」。改为 app 自建热点后（13:41）日志显示 `hotspot backend=Manual hotspot iface=ap0 host=192.168.110.103`、`airplay listener attached advertised=192.168.110.103 port=7000`、`Bonjour services started`；RFCOMM 连接要求 iPhone 当前已连上车机蓝牙（`directlyConnected=1`），iPhone 未连接蓝牙时日志为 `wireless RFCOMM attempt=1/1 ... failed`（`directlyConnected=0`）——需先在 iPhone 蓝牙里连上车机再点「连接」；app 点「连接」后会先等 iPhone 蓝牙连上（最长 60s，期间不启动热点），超时会报错提示并清理热点，可直接重试。**尚未做**：视频/音频/触控渲染（当前 `NoOpMediaSink`）、手机名/电量/会话统计等卡片数据、断开重连与失败提示细化。
