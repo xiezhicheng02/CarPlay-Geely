@@ -1,6 +1,8 @@
 package com.xiezhicheng.carplay.core.data.system
 
 import android.content.Context
+import android.view.Surface
+import com.shilapi.xcertplay.airplay.AirPlayContact
 import com.xiezhicheng.carplay.core.data.demo.DemoCarData
 import com.xiezhicheng.carplay.core.data.store.SettingsRepository
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
@@ -48,6 +50,22 @@ class CarSystemRepository(context: Context, private val settings: SettingsReposi
 
     /** 断开 CarPlay 会话。 */
     fun disconnectCarPlay() = protocolSource.disconnect()
+
+    /** CarPlay 主屏画面流是否已经起流（投屏页用来显示“等待画面”）。 */
+    val carPlayScreenActive: StateFlow<Boolean> = protocolSource.screenActive
+
+    /** 当前 CarPlay 主屏流分辨率（控制器创建前为 null）。 */
+    val carPlayMainStreamSize: Pair<Int, Int>? get() = protocolSource.mainStreamSize
+
+    /** 投屏页：Surface 就绪 / 销毁。 */
+    fun attachProjectionSurface(surface: Surface) = protocolSource.attachProjectionSurface(surface)
+    fun detachProjectionSurface(surface: Surface) = protocolSource.detachProjectionSurface(surface)
+
+    /** 投屏页：请求音频焦点（用户进入投屏页时调用）。 */
+    fun requestProjectionAudioFocus() = protocolSource.requestProjectionAudioFocus()
+
+    /** 投屏页：发送归一化触摸点给 CarPlay 会话。 */
+    fun sendCarPlayTouch(contacts: List<AirPlayContact>): Boolean = protocolSource.sendTouch(contacts)
 
     fun start() {
         androidSystemSource.startObserve()

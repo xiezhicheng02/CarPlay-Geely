@@ -105,6 +105,7 @@ fun HomeScreen(
                             onDisconnect = actions::onDisconnect,
                             onCall = actions::onCall,
                             onSiri = actions::onSiri,
+                            onOpenProjection = actions::onOpenProjection,
                             modifier = Modifier.weight(1f),
                             fillHeight = true,
                         )

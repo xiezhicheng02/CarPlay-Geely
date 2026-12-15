@@ -7,6 +7,7 @@ package com.xiezhicheng.carplay.core.view.home
  */
 interface HomeActions {
     fun onConnect() {}
+    fun onOpenProjection() {}
     fun onOpenSettings() {}
     fun onOpenMediaAccessSettings() {}
     fun onDisconnect() {}

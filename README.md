@@ -209,9 +209,19 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 |---|---|
 | `CarPlayGeelyApp` | `Application.onCreate` 里创建 `AppContainer`，只跑一次 |
 | `HomeActivity` | 唯一 launcher Activity，`enableEdgeToEdge()` + `setContent { CarPlayGeelyTheme { ... } }` |
+| `CarPlayProjectionActivity` | CarPlay 投屏页：SurfaceView 渲染主屏流 + 触摸转发；顶部/底部保留系统状态栏、导航栏（透明系统栏 + `WindowInsets.safeDrawing` 避让，内容不被遮挡） |
 | `AppContainer` | 应用级依赖容器：持有 `SettingsRepository`（启动即预热 DataStore）与 `CarSystemRepository` |
 
 约定：将来新增 Activity 一律放 `app/`；`setContent` 里只做"主题 + 根导航"，不写界面细节。
+
+#### CarPlay 投屏页（`CarPlayProjectionActivity`）
+
+- 入口：首页已连接 CarPlay 后自动打开；或已连接卡片右上角「投屏」按钮；`adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez openProjection true` 可在无 iPhone 时直接预览页面。
+- 系统栏：`enableEdgeToEdge(statusBarStyle = dark(TRANSPARENT), navigationBarStyle = dark(TRANSPARENT))` + 根布局 `windowInsetsPadding(WindowInsets.safeDrawing)`，状态栏与手势/导航栏保持可见且内容不压到其下方。
+- 画面：`BoxWithConstraints` 用 `CarPlayTouchMapper.contentRect(...)` 算等比居中矩形，`SurfaceView` 尺寸与之匹配；`surfaceCreated` → `CarSystemRepository.attachProjectionSurface(surface)`，`surfaceDestroyed` → `detachProjectionSurface`（只解绑 Surface，不断会话）。
+- 触摸：`setOnTouchListener` 把 `MotionEvent` 经 `CarPlayTouchMapper.contacts(event, viewW, viewH, streamW, streamH)` 归一化后 `carSystem.sendCarPlayTouch(contacts)`；消费全部事件以保留多指手势。
+- 状态：`carPlayStatus`（已连接/正在连接/未连接/异常）+ `carPlayScreenActive`（起流前显示「正在等待 CarPlay 画面…」）；进入已连接页时 `requestProjectionAudioFocus()`；「断开连接」才结束 CarPlay 会话，返回键/左上角只离开页面、保留会话；`FLAG_KEEP_SCREEN_ON`。
+- 注意：`CarPlayMediaEngine` 的 `STREAM_TYPE_MAIN_SCREEN = 110` 在引擎里是 private 常量，app 侧以同值 `STREAM_MAIN_SCREEN = 110` 对齐。
 
 ### `core/model/` —— 数据形状
 

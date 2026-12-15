@@ -45,6 +45,14 @@
             </intent-filter>
         </activity>
 
+        <!-- CarPlay 投屏页：全屏 Surface + 触摸转发；仅应用内打开，不导出 -->
+        <activity
+            android:name=".app.CarPlayProjectionActivity"
+            android:exported="false"
+            android:label="CarPlay 投屏"
+            android:screenOrientation="fullSensor"
+            android:theme="@style/Theme.CarPlayGeely" />
+
         <!-- 离线 MFi 凭证（证书/私钥）通过 FileProvider 暴露为 content:// 给引擎读取；不导出 -->
         <provider
             android:name="androidx.core.content.FileProvider"

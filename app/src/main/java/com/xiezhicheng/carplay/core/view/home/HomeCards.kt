@@ -286,6 +286,7 @@ fun CarPlayCard(
     onDisconnect: () -> Unit,
     onCall: () -> Unit,
     onSiri: () -> Unit,
+    onOpenProjection: () -> Unit = {},
     modifier: Modifier = Modifier,
     fillHeight: Boolean = false,
 ) {
@@ -340,6 +341,7 @@ fun CarPlayCard(
                     carPlay = carPlay,
                     onCall = onCall,
                     onSiri = onSiri,
+                    onOpenProjection = onOpenProjection,
                     modifier = Modifier.weight(1.25f),
                     stretch = fillHeight,
                 )
@@ -521,6 +523,7 @@ private fun ConnectedPhonePanel(
     carPlay: CarPlayCardUi,
     onCall: () -> Unit,
     onSiri: () -> Unit,
+    onOpenProjection: () -> Unit,
     modifier: Modifier = Modifier,
     stretch: Boolean = false,
 ) {
@@ -537,9 +540,16 @@ private fun ConnectedPhonePanel(
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.weight(1f))
-            HomeGhostButton(text = "电话", icon = HomeIcon.PHONE.iconVector(), onClick = onCall)
-            Spacer(Modifier.width(8.dp))
-            HomeGhostButton(text = "Siri", icon = HomeIcon.MUSIC.iconVector(), onClick = onSiri)
+            HomeGhostButton(
+                text = "投屏",
+                icon = HomeIcon.CARPLAY.iconVector(),
+                compact = true,
+                onClick = onOpenProjection,
+            )
+            Spacer(Modifier.width(6.dp))
+            HomeGhostButton(text = "电话", icon = HomeIcon.PHONE.iconVector(), compact = true, onClick = onCall)
+            Spacer(Modifier.width(6.dp))
+            HomeGhostButton(text = "Siri", icon = HomeIcon.MUSIC.iconVector(), compact = true, onClick = onSiri)
         }
         if (carPlay.connectionTypeText.isNotBlank()) {
             Spacer(Modifier.height(6.dp))

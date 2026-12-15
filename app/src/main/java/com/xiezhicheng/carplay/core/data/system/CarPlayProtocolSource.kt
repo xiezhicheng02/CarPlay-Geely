@@ -9,11 +9,13 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.util.Log
+import android.view.Surface
+import com.shilapi.xcertplay.airplay.AirPlayContact
 import com.shilapi.xcertplay.airplay.AirPlaySession
 import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.airplay.CarPlayMediaEngine
-import com.shilapi.xcertplay.airplay.MediaSink
 import com.shilapi.xcertplay.airplay.PairingStore
+import com.shilapi.xcertplay.media.AndroidMediaSink
 import com.shilapi.xcertplay.location.AndroidCarPlayLocationProvider
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
@@ -69,6 +71,18 @@ class CarPlayProtocolSource(
     private var currentLockdown: LockdownPairRecord? = null
     private var lastTransportWireless: Boolean = false
     private var appHotspot: AppCarPlayHotspot? = null
+    private var mediaSink: AndroidMediaSink? = null
+    private var audioFocus: AndroidMediaSink.AudioFocusSession? = null
+    @Volatile private var projectionSurface: Surface? = null
+
+    private val _screenActive = MutableStateFlow(false)
+
+    /** CarPlay 主屏画面流是否已经起流（供投屏页显示“等待画面”）。 */
+    val screenActive: StateFlow<Boolean> = _screenActive.asStateFlow()
+
+    /** 当前 CarPlay 主屏流分辨率；控制器创建前为 null（投屏页用配置值兜底）。 */
+    val mainStreamSize: Pair<Int, Int>?
+        get() = controller?.mainDisplay?.let { it.widthPixels to it.heightPixels }
 
     private val sessionListener = object : AirPlaySessionListener {
         override fun onSessionActive(session: AirPlaySession) {
@@ -93,6 +107,7 @@ class CarPlayProtocolSource(
         override fun onSessionEnded(session: AirPlaySession) {
             onCarPlayDisconnected()
             releaseHotspot()
+            releaseMediaSink()
             _status.value = CarPlayRunStatus(message = "CarPlay 已断开")
         }
 
@@ -200,6 +215,19 @@ class CarPlayProtocolSource(
                 null
             }
             runCatching {
+                val focus = AndroidMediaSink.createAudioFocus(context)
+                audioFocus = focus
+                val sink = AndroidMediaSink(
+                    context = context,
+                    surface = projectionSurface,
+                    videoWidth = launchConfig.airPlayConfig.main.widthPixels,
+                    videoHeight = launchConfig.airPlayConfig.main.heightPixels,
+                    audioFocus = focus,
+                    onScreenStreamActiveChanged = { type, active ->
+                        if (type == STREAM_MAIN_SCREEN) _screenActive.value = active
+                    },
+                )
+                mediaSink = sink
                 val created = CarPlayController(
                     context = context,
                     config = launchConfig.runtimeConfig,
@@ -207,7 +235,7 @@ class CarPlayProtocolSource(
                     identity = launchConfig.identity,
                     pairings = pairings,
                     listener = sessionListener,
-                    media = CarPlayMediaEngine(sink = NoOpMediaSink, microphoneEnabled = false),
+                    media = CarPlayMediaEngine(sink = sink, microphoneEnabled = false),
                     reportStatus = { newStatus ->
                         _status.value = describe(newStatus)
                         Log.i(TAG, "engine status=$newStatus -> ${_status.value.message}")
@@ -232,6 +260,10 @@ class CarPlayProtocolSource(
                 )
                 controller = created
                 created.start()
+                projectionSurface?.let { surface ->
+                    sink.setSurface(STREAM_MAIN_SCREEN, surface)
+                    runCatching { sink.requestKeyFrame(STREAM_MAIN_SCREEN) }
+                }
             }.onFailure { error ->
                 Log.e(TAG, "start controller failed", error)
                 appHotspot?.stop()
@@ -246,8 +278,22 @@ class CarPlayProtocolSource(
         val oldController = controller
         controller = null
         releaseHotspot()
+        releaseMediaSink()
         if (oldController != null) {
             scope.launch(Dispatchers.IO) { runCatching { oldController.close() } }
+        }
+    }
+
+    /** 关闭视频/音频渲染管线（释放解码器、AudioTrack 与音频焦点）。 */
+    private fun releaseMediaSink() {
+        val old = mediaSink
+        mediaSink = null
+        audioFocus = null
+        _screenActive.value = false
+        if (old != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { old.close() }.onFailure { Log.w(TAG, "close media sink failed", it) }
+            }
         }
     }
 
@@ -310,6 +356,7 @@ class CarPlayProtocolSource(
         appHotspot = null
         val current = controller
         controller = null
+        releaseMediaSink()
         if (current != null) {
             scope.launch(Dispatchers.IO) {
                 runCatching { current.close() }.onFailure { Log.w(TAG, "close controller failed", it) }
@@ -318,6 +365,35 @@ class CarPlayProtocolSource(
         onCarPlayDisconnected()
         _status.value = CarPlayRunStatus(message = "CarPlay 已断开")
     }
+
+    // region 投屏页（Surface / 触摸 / 音频焦点）
+
+    /** 投屏页 Surface 就绪：把 CarPlay 主屏流接到该 Surface，并请求一个关键帧以便尽快出画面。 */
+    fun attachProjectionSurface(surface: Surface) {
+        projectionSurface = surface
+        val sink = mediaSink ?: return
+        runCatching {
+            sink.setSurface(STREAM_MAIN_SCREEN, surface)
+            sink.requestKeyFrame(STREAM_MAIN_SCREEN)
+        }.onFailure { Log.w(TAG, "attach projection surface failed", it) }
+    }
+
+    /** 投屏页 Surface 销毁：解除绑定，但不断开 CarPlay 会话。 */
+    fun detachProjectionSurface(surface: Surface) {
+        if (projectionSurface === surface) projectionSurface = null
+        runCatching { mediaSink?.clearSurface(STREAM_MAIN_SCREEN, surface) }
+            .onFailure { Log.w(TAG, "detach projection surface failed", it) }
+    }
+
+    /** 用户进入投屏页时请求音频焦点（只在宿主可见时请求）。 */
+    fun requestProjectionAudioFocus() {
+        audioFocus?.requestFromHost()
+    }
+
+    /** 把投屏页的触摸事件（归一化坐标）发送给 CarPlay 会话。 */
+    fun sendTouch(contacts: List<AirPlayContact>): Boolean = controller?.sendTouch(contacts) == true
+
+    // endregion
 
     /** CarPlay 会话建立（供后续接入会话回调时复用）。 */
     fun onCarPlayConnected(phoneInfo: CarPlayPhoneInfo) {
@@ -364,10 +440,11 @@ class CarPlayProtocolSource(
         is CarPlayStatus.ControlEnded -> CarPlayRunStatus(message = "CarPlay 会话已结束")
     }
 
-    private object NoOpMediaSink : MediaSink
-
     private companion object {
         const val TAG = "CarPlayProtocol"
         const val IPHONE_BLUETOOTH_WAIT_MILLIS = 60_000L
+
+        /** 与引擎 [AndroidMediaSink] 内部一致的主屏流类型（AirPlay stream type 110）。 */
+        const val STREAM_MAIN_SCREEN = 110
     }
 }

@@ -46,6 +46,9 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
     private val mediaAccessFlow = MutableStateFlow(false)
 
+    /** 连接成功后自动进入投屏页只触发一次；断开后允许下一次连接再次自动进入。 */
+    private var projectionAutoOpened = false
+
 
     private val locationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
@@ -94,6 +97,23 @@ class HomeActivity : ComponentActivity(), HomeActions {
         mediaAccessFlow.value = carSystem.hasMediaSessionAccess()
         requestLocationPermissionIfNeeded()
 
+        // 连接建立后自动进入投屏页；断开后重置标志，便于下次连接再次自动进入。
+        lifecycleScope.launch {
+            carSystem.carPlayStatus.collect { status ->
+                if (status.connected && !projectionAutoOpened) {
+                    projectionAutoOpened = true
+                    openProjection()
+                } else if (!status.connected) {
+                    projectionAutoOpened = false
+                }
+            }
+        }
+        // 调试入口：无 iPhone 时验证投屏页布局（adb shell am start ... --ez openProjection true）。
+        if (intent?.getBooleanExtra("openProjection", false) == true) {
+            projectionAutoOpened = true
+            openProjection()
+        }
+
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val runStatus by carSystem.carPlayStatus.collectAsStateWithLifecycle()
@@ -119,6 +139,15 @@ class HomeActivity : ComponentActivity(), HomeActions {
     override fun onStart() {
         super.onStart()
         carSystem.start()
+    }
+
+    private fun openProjection() {
+        startActivity(Intent(this, CarPlayProjectionActivity::class.java))
+    }
+
+    override fun onOpenProjection() {
+        projectionAutoOpened = true
+        openProjection()
     }
 
     override fun onStop() {
