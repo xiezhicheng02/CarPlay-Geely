@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -38,14 +39,24 @@ import com.xiezhicheng.carplay.core.vm.home.HomeViewModel
 import com.xiezhicheng.carplay.core.vm.home.HomeViewModelFactory
 import com.xiezhicheng.carplay.core.model.BluetoothConnectState
 import com.xiezhicheng.carplay.core.model.BluetoothDeviceInfo
+import com.xiezhicheng.carplay.core.model.CarPlayEngineSettings
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotBand
+import com.xiezhicheng.carplay.core.model.CarPlayHotspotMode
+import com.xiezhicheng.carplay.core.model.CarPlayHotspotSecurity
+import com.xiezhicheng.carplay.core.model.SettingInfo
+import com.xiezhicheng.carplay.core.model.UsbDeviceInfo
+import com.xiezhicheng.carplay.core.data.system.AppCarPlayHotspot
+import com.xiezhicheng.carplay.core.data.system.AppHotspotProbe
 import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
+import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.xiezhicheng.carplay.core.view.home.ConnectWizardCallbacks
 import com.xiezhicheng.carplay.core.view.home.ConnectWizardDevice
 import com.xiezhicheng.carplay.core.view.home.ConnectWizardUi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 首页宿主：只做三件事——装配数据/ViewModel、驱动主题、实现 [HomeActions] 回调。
@@ -70,6 +81,8 @@ class HomeActivity : ComponentActivity(), HomeActions {
         onSsidChange = { value -> wizard = wizard?.copy(ssid = value) },
         onPasswordChange = { value -> wizard = wizard?.copy(password = value) },
         onBandChange = { value -> wizard = wizard?.copy(band = value) },
+        onInterfaceNameChange = { value -> wizard = wizard?.copy(interfaceName = value) },
+        onInterfaceCodeChange = { value -> wizard = wizard?.copy(interfaceCode = value) },
         onConfirm = { confirmWizard() },
         onCancel = { wizard = null },
     )
@@ -98,6 +111,17 @@ class HomeActivity : ComponentActivity(), HomeActions {
             toast("配对完成后请再次点击「连接」")
         }
 
+    /** 待生效配置：连接成功前先写入 DataStore 供协议栈读取；失败时回滚，成功后才保留。 */
+    private var pendingPrevious: PendingConfig? = null
+    private var pendingTarget: PendingConfig? = null
+    private var pendingActive = false
+
+    private data class PendingConfig(
+        val engine: CarPlayEngineSettings,
+        val bluetooth: BluetoothDeviceInfo,
+        val usb: UsbDeviceInfo,
+    )
+
     private val container: AppContainer
         get() = (application as CarPlayGeelyApp).container
 
@@ -123,8 +147,14 @@ class HomeActivity : ComponentActivity(), HomeActions {
         requestLocationPermissionIfNeeded()
 
         // 连接建立后自动进入投屏页；断开后重置标志，便于下次连接再次自动进入。
+        // 同时负责“仅成功后保存配置”：connected 提交，error 回滚到连接前的配置。
         lifecycleScope.launch {
             carSystem.carPlayStatus.collect { status ->
+                if (status.connected) {
+                    commitPendingConfig()
+                } else if (status.error) {
+                    rollbackPendingConfig()
+                }
                 if (status.connected && !projectionAutoOpened) {
                     projectionAutoOpened = true
                     openProjection()
@@ -191,34 +221,47 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
     // region HomeActions
 
+    /** Apple 的 USB 厂商 ID；只有 Apple 设备才视为 iPhone（排除行车记录仪等其他 USB 设备）。 */
+    private val appleUsbVendorId = 0x05AC
+
     override fun onConnect() {
         lifecycleScope.launch {
             wizard = null
-            // 1. 优先 USB：检测到 USB 数据线时走 USB 通道。
-            if (hasUsbCableConnected()) {
+            if (pendingActive) rollbackPendingConfig()
+            // 第一步：检测 USB，并区分 Apple iPhone 与其他 USB 设备。
+            val iphone = appleIphoneUsbDevices().firstOrNull()
+            if (iphone != null) {
                 val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull()
-                if (info != null && info.carPlayEngine.transport != CarPlayTransportMode.WIRED) {
-                    runCatching {
-                        container.settings.saveCarPlayEngine(
-                            info.carPlayEngine.copy(transport = CarPlayTransportMode.WIRED),
-                        )
-                    }
+                if (info != null) {
+                    val usb = UsbDeviceInfo(
+                        vendorId = iphone.vendorId,
+                        productId = iphone.productId,
+                        deviceName = runCatching { iphone.productName }.getOrNull().orEmpty(),
+                        serial = runCatching { iphone.serialNumber }.getOrNull().orEmpty(),
+                    )
+                    toast("检测到 iPhone USB，使用 USB 通道连接")
+                    beginConnect(
+                        info = info,
+                        engine = info.carPlayEngine.copy(transport = CarPlayTransportMode.WIRED),
+                        btDevice = null,
+                        usbDevice = usb,
+                    )
+                    return@launch
                 }
-                toast("检测到 USB 数据线，优先使用 USB 通道连接")
-                carSystem.connectCarPlay()
-                return@launch
             }
-            // 2. 无 USB：检测蓝牙，再决定直连上次手机还是走连接向导。
+            // 第二/三步：探测本机热点，复用或自建；否则向导 + 手动配置兜底。
             startWirelessConnect()
         }
     }
 
-    /** 是否有 USB 线连接（UsbManager 能看到已枚举的 USB 设备即视为已连接）。 */
-    private fun hasUsbCableConnected(): Boolean =
-        runCatching { getSystemService(UsbManager::class.java)?.deviceList?.isNotEmpty() == true }
-            .getOrDefault(false)
+    private fun appleIphoneUsbDevices(): List<UsbDevice> =
+        runCatching {
+            getSystemService(UsbManager::class.java)?.deviceList?.values
+                ?.filter { it.vendorId == appleUsbVendorId }
+                ?: emptyList()
+        }.getOrDefault(emptyList())
 
-    // region 无线 CarPlay 前置检查（权限 → 蓝牙开启 → iPhone 已配对）
+    // region 无线 CarPlay 前置检查（权限 → 蓝牙开启 → 热点探测 → 上次手机/向导）
 
     private fun startWirelessConnect() {
         val missing = mutableListOf<String>()
@@ -260,19 +303,58 @@ class HomeActivity : ComponentActivity(), HomeActions {
                 return@launch
             }
             val connected = phones.filter { isPhoneConnected(adapter, it) }
-            val lastMac = runCatching {
-                container.settings.settingInfoFlow.first().bluetoothDeviceInfo.macAddress
-            }.getOrNull().orEmpty()
-            val last = phones.firstOrNull { it.address == lastMac }
-            // (a) 上次连接的手机当前已连接：直接用上次的配置连接。
-            if (last != null && connected.any { it.address == last.address }) {
-                toast("使用上次连接的手机「${displayName(last)}」")
-                connectWirelessWith(last)
-                return@launch
-            }
-            // (b) 没有可用的上次手机：从头走连接向导（选设备 → 确认热点）。
             val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull()
-            val engine = info?.carPlayEngine
+            val engine = info?.carPlayEngine ?: CarPlayEngineSettings.Default
+            val lastMac = info?.bluetoothDeviceInfo?.macAddress.orEmpty()
+            val last = phones.firstOrNull { it.address == lastMac }
+            val connectedLast = last != null && connected.any { it.address == last.address }
+
+            // 第二步：探测本机是否存在开启中的热点（AP 网卡）。SSID/密码来自上次成功保存的配置，
+            // 系统未开放读取他人热点密码；读不到时由向导让用户手动填写。
+            val existingAp = withContext(Dispatchers.IO) { AppHotspotProbe.probe() }
+            val reuseSsid = engine.hotspotSsid
+            val reusePassword = engine.hotspotPassword
+            val reuseBand = engine.hotspotBand
+
+            // (a) 上次手机已连接 + 热点已知：直接按上次配置连接（复用本机热点 / 自建热点）。
+            if (connectedLast && last != null) {
+                if (existingAp != null && reuseSsid.isNotBlank()) {
+                    toast("复用本机热点「$reuseSsid」，使用上次连接的手机「${displayName(last)}」")
+                    beginConnect(
+                        info = info ?: SettingInfo.Empty,
+                        engine = engine.copy(
+                            transport = CarPlayTransportMode.WIRELESS,
+                            hotspotMode = CarPlayHotspotMode.MANUAL,
+                            hotspotSsid = reuseSsid,
+                            hotspotPassword = reusePassword,
+                            hotspotBand = reuseBand,
+                            hotspotInterfaceName = existingAp.name,
+                        ),
+                        btDevice = last,
+                    )
+                    return@launch
+                }
+                if (existingAp == null && engine.hotspotMode == CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT) {
+                    toast("使用上次连接的手机「${displayName(last)}」")
+                    beginConnect(
+                        info = info ?: SettingInfo.Empty,
+                        engine = engine.copy(
+                            transport = CarPlayTransportMode.WIRELESS,
+                            hotspotMode = CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT,
+                        ),
+                        btDevice = last,
+                    )
+                    return@launch
+                }
+            }
+
+            // (b) 否则从头走连接向导：选手机 → 确认热点信息（复用/自建/手动配置兜底）。
+            val noAp = existingAp == null
+            val note = if (noAp) {
+                "未检测到本机热点（无 AP 网卡/热点未开启）：车机将自建热点（LocalOnlyHotspot），实际名称/密码以系统启动后为准。"
+            } else {
+                "检测到本机热点 AP 网卡 ${existingAp!!.name}（${existingAp.hostAddress}）：将复用该热点；系统不允许读取热点密码，请核对/填写 SSID 与密码。"
+            }
             wizard = ConnectWizardUi(
                 step = 0,
                 devices = phones.map { device ->
@@ -283,14 +365,24 @@ class HomeActivity : ComponentActivity(), HomeActions {
                     )
                 },
                 selectedAddress = last?.address,
-                ssid = engine?.hotspotSsid?.takeIf { it.isNotBlank() } ?: "CarPlay-Geely",
-                password = engine?.hotspotPassword?.takeIf { it.isNotBlank() } ?: "carplay1234",
-                band = when (engine?.hotspotBand) {
+                ssid = when {
+                    noAp -> engine.hotspotSsid.ifBlank { "CarPlay-Geely" }
+                    else -> reuseSsid.ifBlank { "CarPlay-Geely" }
+                },
+                password = when {
+                    noAp -> engine.hotspotPassword.ifBlank { "carplay1234" }
+                    else -> reusePassword
+                },
+                band = when (if (noAp) engine.hotspotBand else reuseBand) {
                     CarPlayHotspotBand.GHZ_2_4 -> 1
                     CarPlayHotspotBand.GHZ_5 -> 2
                     else -> 0
                 },
                 connectedCount = connected.size,
+                mode = if (noAp) "LOCAL_ONLY" else "MANUAL",
+                interfaceName = existingAp?.name.orEmpty(),
+                interfaceCode = engine.hotspotInterfaceCode,
+                note = note,
             )
         }
     }
@@ -322,56 +414,132 @@ class HomeActivity : ComponentActivity(), HomeActions {
         return false
     }
 
-    /** 向导第 2 步确认：保存热点信息与上次手机，然后按无线通道连接。 */
+    /** 向导第 2 步确认：按探测结果生成复用/自建/手动配置，然后连接。 */
     private fun confirmWizard() {
         val current = wizard ?: return
         val address = current.selectedAddress ?: return
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: return
+        val manual = current.mode == "MANUAL"
+        val ssid = current.ssid.trim()
         val password = current.password.trim()
+        if (manual && ssid.isBlank()) {
+            toast("请填写热点名称")
+            return
+        }
         if (password.isNotEmpty() && password.length !in 8..63) {
             toast("热点密码需为 8–63 位")
             return
         }
-        val ssid = current.ssid.trim().ifBlank { "CarPlay-Geely" }
         val band = when (current.band) {
             1 -> CarPlayHotspotBand.GHZ_2_4
             2 -> CarPlayHotspotBand.GHZ_5
             else -> CarPlayHotspotBand.AUTO
         }
-        wizard = null
-        connectWirelessWith(device, ssid = ssid, password = password.ifBlank { null }, band = band)
+        lifecycleScope.launch {
+            val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
+            wizard = null
+            val engine = info.carPlayEngine.copy(
+                transport = CarPlayTransportMode.WIRELESS,
+                hotspotMode = if (manual) CarPlayHotspotMode.MANUAL else CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT,
+                hotspotSsid = if (manual) ssid else info.carPlayEngine.hotspotSsid,
+                hotspotPassword = if (manual) password else info.carPlayEngine.hotspotPassword,
+                hotspotBand = band,
+                hotspotSecurity = if (manual && password.length in 8..63) {
+                    CarPlayHotspotSecurity.WPA2
+                } else {
+                    info.carPlayEngine.hotspotSecurity
+                },
+                hotspotInterfaceName = if (manual) current.interfaceName.trim() else "",
+                hotspotInterfaceCode = if (manual) current.interfaceCode.trim() else "",
+            )
+            beginConnect(info = info, engine = engine, btDevice = device)
+        }
     }
 
-    /** 写入 transport/hotspot/上次手机后启动无线连接；engine 0 改动，仅通过 SettingInfo 配置。 */
-    private fun connectWirelessWith(
-        device: BluetoothDevice,
-        ssid: String? = null,
-        password: String? = null,
-        band: CarPlayHotspotBand? = null,
+    /** 先把待用配置写入 DataStore（协议栈读取），记录旧快照；连接成功才保留，失败/异常回滚。 */
+    private fun beginConnect(
+        info: SettingInfo,
+        engine: CarPlayEngineSettings,
+        btDevice: BluetoothDevice? = null,
+        usbDevice: UsbDeviceInfo? = null,
     ) {
         lifecycleScope.launch {
             val repo = container.settings
-            val info = runCatching { repo.settingInfoFlow.first() }.getOrNull() ?: return@launch
-            val engine = info.carPlayEngine.copy(
-                transport = CarPlayTransportMode.WIRELESS,
-                hotspotSsid = ssid ?: info.carPlayEngine.hotspotSsid,
-                hotspotPassword = password ?: info.carPlayEngine.hotspotPassword,
-                hotspotBand = band ?: info.carPlayEngine.hotspotBand,
-            )
+            val bt = btDevice?.let {
+                BluetoothDeviceInfo(
+                    macAddress = it.address,
+                    deviceName = displayName(it),
+                    connectState = BluetoothConnectState.CONNECTED,
+                )
+            } ?: info.bluetoothDeviceInfo
+            val usb = usbDevice ?: info.usbDeviceInfo
+            pendingPrevious = PendingConfig(info.carPlayEngine, info.bluetoothDeviceInfo, info.usbDeviceInfo)
+            pendingTarget = PendingConfig(engine, bt, usb)
+            pendingActive = true
             runCatching {
-                repo.saveSettingInfo(
+                repo.saveSettingInfo(info.copy(carPlayEngine = engine, bluetoothDeviceInfo = bt, usbDeviceInfo = usb))
+            }
+            carSystem.connectCarPlay()
+        }
+    }
+
+    /** 只有连接成功时才保留待用配置。 */
+    private fun commitPendingConfig() {
+        if (!pendingActive) return
+        val target = pendingTarget ?: return
+        pendingActive = false
+        pendingPrevious = null
+        pendingTarget = null
+        lifecycleScope.launch {
+            val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
+            runCatching {
+                container.settings.saveSettingInfo(
                     info.copy(
-                        carPlayEngine = engine,
-                        bluetoothDeviceInfo = BluetoothDeviceInfo(
-                            macAddress = device.address,
-                            deviceName = displayName(device),
-                            connectState = BluetoothConnectState.CONNECTED,
-                        ),
+                        carPlayEngine = engineWithActualHotspot(target.engine),
+                        bluetoothDeviceInfo = target.bluetooth,
+                        usbDeviceInfo = target.usb,
                     ),
                 )
             }
-            carSystem.connectCarPlay()
+        }
+    }
+
+    /** 自建热点（LOCAL_ONLY）成功后，把系统实际分配的 SSID/密码/频段/信道回写到配置，供下次 AP 复用时匹配。 */
+    private fun engineWithActualHotspot(engine: CarPlayEngineSettings): CarPlayEngineSettings {
+        val actual = AppCarPlayHotspot.lastCredentials ?: return engine
+        if (engine.transport != CarPlayTransportMode.WIRELESS) return engine
+        if (engine.hotspotMode != CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT) return engine
+        return engine.copy(
+            hotspotSsid = actual.ssid,
+            hotspotPassword = actual.passphrase,
+            hotspotBand = when (actual.band) {
+                ManualHotspotBand.AUTO -> CarPlayHotspotBand.AUTO
+                ManualHotspotBand.GHZ_2_4 -> CarPlayHotspotBand.GHZ_2_4
+                ManualHotspotBand.GHZ_5 -> CarPlayHotspotBand.GHZ_5
+            },
+            hotspotChannel = actual.channel,
+        )
+    }
+
+    /** 连接失败/出错时回滚到连接前的配置快照。 */
+    private fun rollbackPendingConfig() {
+        if (!pendingActive) return
+        val previous = pendingPrevious ?: return
+        pendingActive = false
+        pendingPrevious = null
+        pendingTarget = null
+        lifecycleScope.launch {
+            val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
+            runCatching {
+                container.settings.saveSettingInfo(
+                    info.copy(
+                        carPlayEngine = previous.engine,
+                        bluetoothDeviceInfo = previous.bluetooth,
+                        usbDeviceInfo = previous.usb,
+                    ),
+                )
+            }
         }
     }
 

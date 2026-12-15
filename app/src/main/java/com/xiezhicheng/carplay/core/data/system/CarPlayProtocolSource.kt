@@ -141,9 +141,7 @@ class CarPlayProtocolSource(
                     .onFailure { Log.w(TAG, "persist identity failed", it) }
             }
             val engine = info.carPlayEngine
-            if (engine.transport == com.xiezhicheng.carplay.core.model.CarPlayTransportMode.WIRELESS &&
-                engine.hotspotMode == com.xiezhicheng.carplay.core.model.CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT
-            ) {
+            if (engine.transport == com.xiezhicheng.carplay.core.model.CarPlayTransportMode.WIRELESS) {
                 // 先等 iPhone 蓝牙连上本机（CarPlay 无线需要 iPhone 先与本机建立蓝牙连接，再开 RFCOMM/iAP2）。
                 if (!awaitIphoneBluetooth()) {
                     val name = localBluetoothName()

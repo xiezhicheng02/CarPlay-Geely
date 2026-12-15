@@ -88,6 +88,7 @@ class AppCarPlayHotspot(context: Context) {
             stop()
             throw IllegalStateException("Local hotspot started without credentials")
         }
+        lastCredentials = started
         Log.i(
             TAG,
             "local hotspot started ssid=${started.ssid} band=${started.band} " +
@@ -204,8 +205,13 @@ class AppCarPlayHotspot(context: Context) {
         }
     }
 
-    private companion object {
-        const val TAG = "AppCarPlayHotspot"
-        const val MULTICAST_LOCK_TAG = "carplay-app-hotspot-mdns"
+    companion object {
+        private const val TAG = "AppCarPlayHotspot"
+        private const val MULTICAST_LOCK_TAG = "carplay-app-hotspot-mdns"
+
+        /** 最近一次成功启动的 LocalOnlyHotspot 实际凭据；连接成功后回写到配置，供下次复用。 */
+        @Volatile
+        var lastCredentials: AppHotspotCredentials? = null
+            private set
     }
 }

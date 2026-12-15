@@ -453,12 +453,15 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
   - 身份与配对：`carPlayIdentity` 保存 Ed25519 身份（Base64）、pairings 映射与 Lockdown 配对记录；首次连接时自动生成并回写。
   - 映射：`core/data/system/CarPlayConfigMapper.kt`（纯函数 `build(...)` 便于测试）把设置转换为 `CarPlayRuntimeConfig` + `AirPlayConfig` + `AirPlayIdentity`；非法/缺省值回退默认（hostMac、linkLocal、MANUAL 热点参数、MFi 选项等）。无线模式必须选 `LOCAL_FILES` + 离线身份；系统 `LOCAL` 目标不存在于当前引擎。
   - 兼容迁移：旧默认（WIRED/USB_CH341/WIFI_P2P）在首次启动时由 `SettingsRepository.migrateToOfflineWirelessIfNeeded()` 一次性迁移为 `WIRELESS/LOCAL_FILES/LOCAL_ONLY_HOTSPOT`（标记 `cp_offline_wireless_migrated`）。
-- **连接流程（2026-12-15 更新）**：点「连接」先检测 USB（`UsbManager.deviceList` 非空即视为有线）：
-  1. **有 USB 数据线** → 优先走 USB 通道（写入 `transport=WIRED` 并 `connectCarPlay()`）；
-  2. **无 USB** → 依次检查蓝牙权限/开启状态、已配对 `PHONE_SMART` 设备与已连接状态（反射 `BluetoothDevice.isConnected` + HEADSET/A2DP 代理）：
-     - (a) 上次连接的手机（`SettingInfo.bluetoothDeviceInfo.macAddress`）当前已连接 → 直接用上次配置走无线连接；
-     - (b) 否则弹出**连接向导**（`core/view/home/ConnectWizard.kt`，`HomeActivity` 持有状态）：第 1 步从已配对 iPhone 中选择设备（显示已连接/未连接，预选上次手机），第 2 步确认热点信息（SSID/密码/频段，默认 `CarPlay-Geely` / `carplay1234` / 自动），确认后写回 `SettingInfo`（`bluetoothDeviceInfo`、`carPlayEngine.hotspot*`、`transport=WIRELESS`）再 `connectCarPlay()`；无已配对设备时仍走配对引导（开启 2 分钟可发现 + 跳系统蓝牙设置）。
-  - `CarPlayProtocolSource` 负责 `CarPlayController` 生命周期；无线连接前会等 iPhone 蓝牙连上（最长 60s，期间不启动热点，超时提示并清理热点）。
+- **连接流程（2026-12-15 更新：USB 探测 → 热点探测/复用/自建 → 手动兜底）**：点「连接」：
+  1. **探测 USB**：`UsbManager.deviceList` 中只认 Apple 设备（`vendorId == 0x05AC`），判定为有线并 `beginConnect(transport=WIRED)`；其他 USB（行车记录仪等）忽略，继续走无线流程。
+  2. **探测本机热点**：`AppHotspotProbe.probe()` 查找处于开启状态的 AP 网卡（`ap*`/`softap*`/`wifiap*`，`isUp && !isLoopback`，带 site-local IPv4）：
+     - 有 AP 网卡且上次成功保存过热点 SSID → 复用该热点（`hotspotMode=MANUAL`，写 `hotspotInterfaceName`）；
+     - 无 AP 网卡 → 自建本地热点（`LOCAL_ONLY_HOTSPOT`，由 `AppCarPlayHotspot` 启动 `LocalOnlyHotspot` 并读回实际 SSID/密码/频段/信道/安全类型）。
+     - 注：Android 不向第三方 App 开放读取系统热点密码，复用热点时需要上次保存的 SSID/密码；读不到则走第 3 步手填。
+  3. **手动配置兜底**：任何一步无法直接复用/自建（无 AP 且无法自建、或热点信息缺失）时，弹连接向导第 2 步让用户填写热点 SSID、密码、网卡名称（如 `ap0`）与网卡编码（非必填），第 1 步选择已配对 iPhone（显示已连接/未连接，预选上次手机）。
+  - **保存与复用**：只有在连接成功（`carPlayStatus == connected`）时才把本次配置（USB 设备信息 / 蓝牙手机 / 热点 SSID、密码、频段、网卡名称与编码 / transport）写入 DataStore；连接失败/出错则回滚到连接前快照。下次点击「连接」时：USB 识别到同一 Apple 设备 → 直接有线；无线时若上次手机已连接 → 直接用上次保存的热点配置连接；若 AP 仍在运行但 SSID 匹配上次保存值 → 复用；否则再走向导。`LOCAL_ONLY` 成功后会把系统实际分配的 SSID/密码/频段/信道回写到 `carPlayEngine.hotspot*`，供下次 AP 复用时匹配。
+  - `CarPlayProtocolSource` 负责 `CarPlayController` 生命周期；无线连接前会等 iPhone 蓝牙连上（最长 60s，期间不启动热点，超时提示并清理热点）。无已配对设备时仍走配对引导（开启 2 分钟可发现 + 跳系统蓝牙设置）。
 - **热点由 app 自建（engine 0 改动）**：`core/data/system/AppCarPlayHotspot.kt` 用 `WifiManager.startLocalOnlyHotspot` 启动系统热点并读回实际 SSID/密码/频段/信道/安全类型；启动前持有 `WifiManager.MulticastLock`（tag `carplay-app-hotspot-mdns`，`CHANGE_WIFI_MULTICAST_STATE`）保证 Bonjour/mDNS 组播收包，`stop()` 时释放；随后 `CarPlayConfigMapper` 把引擎映射为 `WirelessHotspotMode.MANUAL`（`ManualHotspotManager` 只附着已运行热点，不创建热点），`engine` 模块保持与 upstream `4629dd1` 完全一致。MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`ManualHotspotManager.findLocalHotspotInterface()` 按 `ap*`/softap 优先并在 `isUsableInterface` 排除 `dummy*`/primary，IPv4 host 即返回。
 - **当前行为（已验证）**：手机 02:34 点「连接」→ 日志 `hotspot backend=LocalOnlyHotspot iface=ap0 host=192.168.110.103` → `airplay connection accepted from /192.168.110.96` → pair-setup/pair-verify → 首页显示「CarPlay • 投屏中」「断开连接」。改为 app 自建热点后（13:41）日志显示 `hotspot backend=Manual hotspot iface=ap0 host=192.168.110.103`、`airplay listener attached advertised=192.168.110.103 port=7000`、`Bonjour services started`；RFCOMM 连接要求 iPhone 当前已连上车机蓝牙（`directlyConnected=1`），iPhone 未连接蓝牙时日志为 `wireless RFCOMM attempt=1/1 ... failed`（`directlyConnected=0`）——需先在 iPhone 蓝牙里连上车机再点「连接」；app 点「连接」后会先等 iPhone 蓝牙连上（最长 60s，期间不启动热点），超时会报错提示并清理热点，可直接重试。**尚未做**：视频/音频/触控渲染（当前 `NoOpMediaSink`）、手机名/电量/会话统计等卡片数据、断开重连与失败提示细化。
 - **下一步（D1）**：把 `NoOpMediaSink` 换成可渲染的视频/音频 sink 并显示投屏画面；补会话/设备信息；再验 USB 有线与实车。

@@ -53,6 +53,14 @@ data class ConnectWizardUi(
     val band: Int = 0,
     val connectedCount: Int = 0,
     val pairingHint: Boolean = false,
+    /** 热点模式：MANUAL=复用本机已开启热点，LOCAL_ONLY=车机自建热点 */
+    val mode: String = "LOCAL_ONLY",
+    /** 复用的 AP 网卡名称（如 ap0） */
+    val interfaceName: String = "",
+    /** 复用的 AP 网卡编码（选填） */
+    val interfaceCode: String = "",
+    /** 探测结果说明（提示文本） */
+    val note: String = "",
 )
 
 /** 连接向导回调；由宿主 [com.xiezhicheng.carplay.app.HomeActivity] 实现。 */
@@ -63,6 +71,8 @@ class ConnectWizardCallbacks(
     val onSsidChange: (String) -> Unit = {},
     val onPasswordChange: (String) -> Unit = {},
     val onBandChange: (Int) -> Unit = {},
+    val onInterfaceNameChange: (String) -> Unit = {},
+    val onInterfaceCodeChange: (String) -> Unit = {},
     val onConfirm: () -> Unit = {},
     val onCancel: () -> Unit = {},
 )
@@ -323,9 +333,29 @@ private fun StepConfirmHotspot(
             }
         }
     }
+    if (wizard.mode == "MANUAL") {
+        Spacer(Modifier.height(12.dp))
+        Text(text = "AP 网卡名称（如 ap0，可留空自动探测）", color = colors.textSecondary, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        WizardTextField(
+            value = wizard.interfaceName,
+            onValueChange = callbacks.onInterfaceNameChange,
+            placeholder = "ap0",
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(text = "网卡编码（选填）", color = colors.textSecondary, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        WizardTextField(
+            value = wizard.interfaceCode,
+            onValueChange = callbacks.onInterfaceCodeChange,
+            placeholder = "选填",
+        )
+    }
     Spacer(Modifier.height(12.dp))
     Text(
-        text = "车机将自建热点（LocalOnlyHotspot）：实际名称/密码以系统启动后的热点为准；无线 CarPlay 期间 iPhone 会自动加入该热点。",
+        text = wizard.note.ifBlank {
+            "车机将自建热点（LocalOnlyHotspot）：实际名称/密码以系统启动后的热点为准；无线 CarPlay 期间 iPhone 会自动加入该热点。"
+        },
         color = colors.textTertiary,
         fontSize = 12.sp,
     )

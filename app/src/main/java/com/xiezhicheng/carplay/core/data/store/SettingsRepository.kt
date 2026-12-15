@@ -23,6 +23,7 @@ import com.xiezhicheng.carplay.core.model.CarPlayRenderAreaConfig
 import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
 import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
+import com.xiezhicheng.carplay.core.model.UsbDeviceInfo
 import com.xiezhicheng.carplay.core.model.WifiInfo
 import com.xiezhicheng.carplay.core.model.WifiMode
 import java.util.Base64
@@ -47,6 +48,10 @@ class SettingsRepository(private val context: Context) {
     private val KEY_BT_MAC = stringPreferencesKey("bt_mac")
     private val KEY_BT_DEVICE_NAME = stringPreferencesKey("bt_device_name")
     private val KEY_BT_CONNECT_STATE = stringPreferencesKey("bt_connect_state")
+    private val KEY_USB_VENDOR = intPreferencesKey("usb_vendor_id")
+    private val KEY_USB_PRODUCT = intPreferencesKey("usb_product_id")
+    private val KEY_USB_NAME = stringPreferencesKey("usb_device_name")
+    private val KEY_USB_SERIAL = stringPreferencesKey("usb_serial")
     private val KEY_MAIN_VP_LEFT = intPreferencesKey("main_vp_left")
     private val KEY_MAIN_VP_TOP = intPreferencesKey("main_vp_top")
     private val KEY_MAIN_VP_WIDTH = intPreferencesKey("main_vp_width")
@@ -94,6 +99,8 @@ class SettingsRepository(private val context: Context) {
     private val KEY_CP_HOTSPOT_BAND = stringPreferencesKey("cp_hotspot_band")
     private val KEY_CP_HOTSPOT_CHANNEL = intPreferencesKey("cp_hotspot_channel")
     private val KEY_CP_HOTSPOT_SECURITY = stringPreferencesKey("cp_hotspot_security")
+    private val KEY_CP_HOTSPOT_INTERFACE = stringPreferencesKey("cp_hotspot_interface")
+    private val KEY_CP_HOTSPOT_IFACE_CODE = stringPreferencesKey("cp_hotspot_iface_code")
     private val KEY_CP_FPS = intPreferencesKey("cp_fps")
     //endregion
 
@@ -177,6 +184,8 @@ class SettingsRepository(private val context: Context) {
             hotspotBand = CarPlayHotspotBand.entries.firstOrNull { it.name == prefs[KEY_CP_HOTSPOT_BAND] } ?: d.hotspotBand,
             hotspotChannel = prefs[KEY_CP_HOTSPOT_CHANNEL] ?: d.hotspotChannel,
             hotspotSecurity = CarPlayHotspotSecurity.entries.firstOrNull { it.name == prefs[KEY_CP_HOTSPOT_SECURITY] } ?: d.hotspotSecurity,
+            hotspotInterfaceName = prefs[KEY_CP_HOTSPOT_INTERFACE] ?: d.hotspotInterfaceName,
+            hotspotInterfaceCode = prefs[KEY_CP_HOTSPOT_IFACE_CODE] ?: d.hotspotInterfaceCode,
             fps = prefs[KEY_CP_FPS] ?: d.fps,
         )
         val record = if (!prefs[KEY_CP_LOCKDOWN_HOST_ID].isNullOrBlank()) {
@@ -199,10 +208,17 @@ class SettingsRepository(private val context: Context) {
             pairings = decodePairings(prefs[KEY_CP_PAIRINGS] ?: ""),
             lockdownRecord = record,
         )
+        val usbDeviceInfo = UsbDeviceInfo(
+            vendorId = prefs[KEY_USB_VENDOR] ?: 0,
+            productId = prefs[KEY_USB_PRODUCT] ?: 0,
+            deviceName = prefs[KEY_USB_NAME] ?: "",
+            serial = prefs[KEY_USB_SERIAL] ?: "",
+        )
         return SettingInfo(
             themeMode = ThemeMode.fromKey(prefs[KEY_THEME_MODE] ?: ""),
             wifiInfo = wifiInfo,
             bluetoothDeviceInfo = btDeviceInfo,
+            usbDeviceInfo = usbDeviceInfo,
             mainHubAreaConfig = mainHubAreaConfig,
             instrumentAreaConfig = instrumentAreaConfig,
             lastCarPlayConnectedAtMs = prefs[KEY_LAST_CARPLAY_AT] ?: 0L,
@@ -222,6 +238,10 @@ class SettingsRepository(private val context: Context) {
             prefs[KEY_BT_MAC] = info.bluetoothDeviceInfo.macAddress
             prefs[KEY_BT_DEVICE_NAME] = info.bluetoothDeviceInfo.deviceName
             prefs[KEY_BT_CONNECT_STATE] = info.bluetoothDeviceInfo.connectState.name
+            prefs[KEY_USB_VENDOR] = info.usbDeviceInfo.vendorId
+            prefs[KEY_USB_PRODUCT] = info.usbDeviceInfo.productId
+            prefs[KEY_USB_NAME] = info.usbDeviceInfo.deviceName
+            prefs[KEY_USB_SERIAL] = info.usbDeviceInfo.serial
             prefs[KEY_MAIN_VP_LEFT] = info.mainHubAreaConfig.viewportLeft
             prefs[KEY_MAIN_VP_TOP] = info.mainHubAreaConfig.viewportTop
             prefs[KEY_MAIN_VP_WIDTH] = info.mainHubAreaConfig.viewportWidth
@@ -270,6 +290,8 @@ class SettingsRepository(private val context: Context) {
         prefs[KEY_CP_HOTSPOT_BAND] = e.hotspotBand.name
         prefs[KEY_CP_HOTSPOT_CHANNEL] = e.hotspotChannel
         prefs[KEY_CP_HOTSPOT_SECURITY] = e.hotspotSecurity.name
+        prefs[KEY_CP_HOTSPOT_INTERFACE] = e.hotspotInterfaceName
+        prefs[KEY_CP_HOTSPOT_IFACE_CODE] = e.hotspotInterfaceCode
         prefs[KEY_CP_FPS] = e.fps
     }
 

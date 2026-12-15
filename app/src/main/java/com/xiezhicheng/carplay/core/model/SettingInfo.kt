@@ -12,6 +12,8 @@ data class SettingInfo(
     //蓝牙连接的设备信息， 记录的是上次连接信息，后续的carplay都是使用这个配置的手机进行连接。
     //⚠️此字段为磁盘快照，connectState不代表当前实时蓝牙状态；实时状态查看CarSystemInfo
     val bluetoothDeviceInfo: BluetoothDeviceInfo = BluetoothDeviceInfo.Empty,
+    // 上次连接成功时使用的 USB 设备（iPhone）；用于检测到同一设备时直接走上次通道
+    val usbDeviceInfo: UsbDeviceInfo = UsbDeviceInfo.Empty,
     /**
      * CarPlay渲染区域配置
      * 注：当前业务仪表屏不运行CarPlay，instrumentAreaConfig保留作为扩展预留，实际业务不会下发给手机
@@ -30,6 +32,7 @@ data class SettingInfo(
             themeMode = ThemeMode.AUTO,
             wifiInfo = WifiInfo.Empty,
             bluetoothDeviceInfo = BluetoothDeviceInfo.Empty,
+            usbDeviceInfo = UsbDeviceInfo.Empty,
             mainHubAreaConfig = CarPlayRenderAreaConfig.Empty,
             instrumentAreaConfig = CarPlayRenderAreaConfig.Empty,
             lastCarPlayConnectedAtMs = 0L,
@@ -195,6 +198,10 @@ data class CarPlayEngineSettings(
     val hotspotBand: CarPlayHotspotBand = CarPlayHotspotBand.AUTO,
     val hotspotChannel: Int = 0,
     val hotspotSecurity: CarPlayHotspotSecurity = CarPlayHotspotSecurity.WPA2,
+    /** 复用现有热点时的 AP 网卡名称（如 ap0；MANUAL 模式可选，留空由引擎自动探测） */
+    val hotspotInterfaceName: String = "",
+    /** AP 网卡编码（选填，仅记录/诊断用） */
+    val hotspotInterfaceCode: String = "",
     val fps: Int = 60,
 ) {
     companion object {
@@ -229,3 +236,18 @@ data class CarPlayIdentitySettings(
     }
 }
 // endregion
+
+/** 上次连接成功使用的 USB 设备（iPhone）信息；用于自动识别同一设备。 */
+data class UsbDeviceInfo(
+    val vendorId: Int = 0,
+    val productId: Int = 0,
+    val deviceName: String = "",
+    val serial: String = "",
+) {
+    val isPresent: Boolean
+        get() = vendorId != 0 || productId != 0 || deviceName.isNotBlank() || serial.isNotBlank()
+
+    companion object {
+        val Empty = UsbDeviceInfo()
+    }
+}
