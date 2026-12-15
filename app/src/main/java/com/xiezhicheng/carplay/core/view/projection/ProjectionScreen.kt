@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.shilapi.xcertplay.airplay.AirPlayContact
 import com.shilapi.xcertplay.media.CarPlayTouchMapper
+import com.xiezhicheng.carplay.core.model.CarPlayConnectStage
 import com.xiezhicheng.carplay.core.model.CarPlayRunStatus
 import com.xiezhicheng.carplay.core.model.ConnectStepState
 import com.xiezhicheng.carplay.core.model.connectProgress
@@ -308,6 +309,16 @@ private fun ConnectingPanel(
             lineHeight = 21.sp,
             textAlign = TextAlign.Center,
         )
+        if (!error && runStatus.connecting && runStatus.stage == CarPlayConnectStage.WAITING_BLUETOOTH) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "请在 iPhone 的「设置 → 蓝牙」里连接本机；连上后会自动继续。",
+                color = Color.White.copy(alpha = 0.62f),
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
         if (!error) {
             Spacer(Modifier.height(26.dp))
             Column(

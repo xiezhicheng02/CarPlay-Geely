@@ -91,10 +91,14 @@ object DemoCarData {
         humidity = 62,
     )
 
-    /** 真实字段优先：车辆全空时使用样例，媒体标题为空时使用样例。 */
+    /**
+     * 真实字段优先：车辆全空时使用样例。
+     *
+     * 媒体卡片不再用演示歌曲占位：没有真实媒体时展示「暂无媒体」，避免出现可点击但无响应的假播放按钮。
+     */
     fun merge(info: CarSystemInfo): CarSystemInfo {
         val vehicle = if (info.vehicleState == VehicleState.Empty) vehicleState else info.vehicleState
-        val media = if (info.bluetoothMediaInfo.title.isBlank()) mediaInfo else info.bluetoothMediaInfo
+        val media = info.bluetoothMediaInfo
         val weather = if (info.locationWeatherInfo == LocationWeatherInfo.Empty) {
             locationWeatherInfo
         } else {

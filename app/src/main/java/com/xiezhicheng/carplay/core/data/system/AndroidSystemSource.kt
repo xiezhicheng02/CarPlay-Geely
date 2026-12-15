@@ -17,6 +17,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -336,13 +337,17 @@ class AndroidSystemSource(
      * 4. 都没有则清空。
      */
     private fun syncMediaController(controllers: List<MediaController>) {
-        val candidates = controllers.filter { it.packageName != app.packageName }
+        // 本 app 包名的会话是引擎的 CarPlay MediaSession（iPhone 通过 iAP2 上报的正在播放）；
+        // 其余是车机上的第三方播放器。iPhone 在播放/暂停时优先展示 CarPlay 会话。
+        val ownCarPlay = controllers.firstOrNull { it.packageName == app.packageName }
+        val others = controllers.filter { it.packageName != app.packageName }
         val current = mediaController
-        val playing = candidates.firstOrNull { isPlaying(it) }
-        val keepCurrent = current?.takeIf { old -> candidates.any { it.sessionToken == old.sessionToken } }
-        val paused = candidates.firstOrNull { playStateOf(it) == BluetoothPlayState.PAUSED }
-        val withMetadata = candidates.firstOrNull { runCatching { it.metadata != null }.getOrDefault(false) }
-        val chosen = playing ?: keepCurrent ?: paused ?: withMetadata
+        val playingOwn = ownCarPlay?.takeIf { isPlaying(it) }
+        val playingOther = others.firstOrNull { isPlaying(it) }
+        val keepCurrent = current?.takeIf { old -> controllers.any { it.sessionToken == old.sessionToken } }
+        val pausedOther = others.firstOrNull { playStateOf(it) == BluetoothPlayState.PAUSED }
+        val withMetadata = others.firstOrNull { runCatching { it.metadata != null }.getOrDefault(false) }
+        val chosen = playingOwn ?: playingOther ?: ownCarPlay ?: keepCurrent ?: pausedOther ?: withMetadata
 
         if (chosen?.sessionToken == current?.sessionToken) {
             // 同一个会话：只刷新元数据/状态，不重复注册回调
@@ -360,6 +365,14 @@ class AndroidSystemSource(
                 old.copy(bluetoothMediaInfo = BluetoothMediaInfo.Empty)
             }
             return
+        }
+        // 切换会话时先清掉上一会话的元数据，避免新会话（例如 iPhone 暂无歌曲）沿用旧歌名/封面。
+        carSystemMutableFlow.update { old ->
+            old.copy(
+                bluetoothMediaInfo = BluetoothMediaInfo.Empty.copy(
+                    volumePercent = currentMediaVolumePercent(),
+                )
+            )
         }
         try {
             controller.registerCallback(mediaCallback, mainHandler)
@@ -430,12 +443,33 @@ class AndroidSystemSource(
         val volume = currentMediaVolumePercent()
         val artworkBytes = readArtwork(metadata)
         val actions = playback?.actions ?: 0L
-        val canPlayPause = actions and (
-            PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE
-            ) != 0L
-        val canSkipNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
-        val canSkipPrevious = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L
-        val canSeek = actions and PlaybackState.ACTION_SEEK_TO != 0L
+        // 引擎的 CarPlay 会话把“上一首/下一首”映射成 Media3 的 SEEK_TO_NEXT/PREVIOUS 命令，
+        // 旧版 MediaSession 动作位里不一定带 SKIP_TO_NEXT/SKIP_TO_PREVIOUS；只要会话声明了
+        // 可用控制（actions 非 0），就按可播放/可切歌处理，避免首页按钮被误判为禁用。
+        val ownCarPlaySession = controller.packageName == app.packageName
+        val controlsAvailable = actions != 0L
+        val canPlayPause = if (ownCarPlaySession) {
+            controlsAvailable
+        } else {
+            actions and (
+                PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE
+                ) != 0L
+        }
+        val canSkipNext = if (ownCarPlaySession) {
+            controlsAvailable
+        } else {
+            actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
+        }
+        val canSkipPrevious = if (ownCarPlaySession) {
+            controlsAvailable
+        } else {
+            actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L
+        }
+        val canSeek = if (ownCarPlaySession) {
+            false
+        } else {
+            actions and PlaybackState.ACTION_SEEK_TO != 0L
+        }
 
         carSystemMutableFlow.update { old ->
             old.copy(
@@ -457,6 +491,7 @@ class AndroidSystemSource(
                     canSeek = canSeek,
                     artworkBytes = if (artworkBytes != null) artworkBytes else old.bluetoothMediaInfo.artworkBytes,
                     artworkHash = artworkBytes?.contentHashCode() ?: 0,
+                    fromCarPlay = ownCarPlaySession,
                 )
             )
         }
@@ -465,15 +500,26 @@ class AndroidSystemSource(
     private fun mediaListenerComponent(): ComponentName =
         ComponentName(app, MediaNotificationListenerService::class.java)
 
-    /** 读取封面（优先级：ALBUM_ART > ART > DISPLAY_ICON），压缩为 PNG 字节。 */
+    /** 读取封面：优先 Bitmap（ALBUM_ART > ART > DISPLAY_ICON）；Bitmap 为空时回退到封面 URI。 */
     private fun readArtwork(metadata: MediaMetadata): ByteArray? = runCatching {
         val bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            ?: return null
-        val out = java.io.ByteArrayOutputStream()
-        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
-        out.toByteArray()
+        if (bitmap != null) {
+            val out = java.io.ByteArrayOutputStream()
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            return@runCatching out.toByteArray()
+        }
+        // 部分播放器只给封面 URI，此时 Bitmap 为空，尝试从 URI 读取原始图片字节。
+        val uri = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)
+        if (!uri.isNullOrBlank()) {
+            app.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
+                val bytes = input.readBytes()
+                if (bytes.isNotEmpty() && bytes.size <= 4 * 1024 * 1024) return@runCatching bytes
+            }
+        }
+        null
     }.getOrNull()
 
     private fun currentMediaVolumePercent(): Int {

@@ -428,6 +428,14 @@ class HomeActivity : ComponentActivity(), HomeActions {
                     it.vendorId == entry.usbVendorId && it.productId == entry.usbProductId
                 }
                 if (!attached) return@launch
+            } else {
+                // 无线自动连接要求上次设备当前已连上本机蓝牙；否则会停在「等待 iPhone 蓝牙连接」页，
+                // 用户看到的就是卡在连接中。没有蓝牙连接时留在首页，等用户主动连接或设备接入广播触发。
+                val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+                val address = entry.bluetoothMac
+                if (adapter == null || address.isBlank()) return@launch
+                val btDevice = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: return@launch
+                if (!isPhoneConnected(adapter, btDevice)) return@launch
             }
             val device = ConnectedDevice(
                 transport = entry.transport,

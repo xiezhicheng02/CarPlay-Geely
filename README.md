@@ -18,7 +18,7 @@
 
 > 适配说明：布局以 720×960dp 车机竖屏为设计基准，`HomeScreen` 按屏宽等比缩放 `LocalDensity`（≤1.0）；手机等窄屏会整体等比缩小并居中显示，避免固定 dp 造成错位。
 
-> 联调提示：debug 包会通过 `core/data/demo/DemoCarData` 把缺失的车辆/媒体字段补成样例值（真实字段优先），release 构建不注入；用于在没有车桥/媒体源时预览完整设计稿。
+> 联调提示：debug 包会通过 `core/data/demo/DemoCarData` 把缺失的车辆/天气字段补成样例值（真实字段优先），release 构建不注入；媒体卡片不再用演示歌曲占位——没有真实媒体时显示「暂无媒体」。
 
 ---
 
@@ -29,18 +29,18 @@
 | 首页（车辆卡 + CarPlay 卡 + 媒体卡） | ✅ 已完成 | 亮/暗双主题（默认按当日日出/日落自动判定，手动切换仅本次运行生效）、3 列车辆统计分页、车机 720×960dp 基准等比缩放 |
 | 主题昼夜判定 | ✅ 已完成 | 定位成功后取 Open-Meteo `daily.sunrise/sunset`（`timeformat=unixtime`）；日出前/日落后为夜间，数据未就绪回退 06:00–18:00；每次打开应用重新判定 |
 | 车辆数据 | ✅ 已接通（FX11） | 经 `vehicle-bridge` AIDL；无数据时显示占位，debug 用演示数据 |
-| 媒体信息（未连手机） | ✅ 已完成 | MediaSession（需通知使用权）+ A2DP 兜底；标题/歌手/专辑/封面/进度/播放控制/音量 |
+| 媒体信息 | ✅ 已完成 | 外部 App 的 MediaSession（需通知使用权）+ A2DP 兜底；连接 CarPlay 后优先绑定引擎的 CarPlay 媒体会话（`com.xiezhicheng.carplay` 自身包名），显示 iPhone 正在播放的歌曲/歌手/专辑/封面/进度，播放/暂停/上一首/下一首/拖动进度回传给 iPhone；无歌词时歌词区用「专辑 · xxx / iPhone · CarPlay 音频 / 正在播放」兜底；无媒体时显示「暂无媒体」 |
 | 位置与天气 | ✅ 已完成 | Geocoder + Open-Meteo（需定位权限，失败显示 `--`） |
 | 设置页 | ✅ 已完成（新设计稿） | 当前连接（设备/状态/断开）、已配对设备（上次连接/自动重连开关/删除/连接/添加新设备）、连接与热点配置（连接方式/热点频段/自动启动 CarPlay）、显示与音频（占位，暂未生效）、高级调试与硬件参数（进入高级页：设备与热点编辑、当前热点探测、历史连接记录）；历史按设备只保留最后一次，并标识热点名称/密码为「用户手填」或「系统分配」；与首页同一套设计系统与会话主题 |
 | 设备接入自动拉起 | ✅ 已完成 | `DeviceConnectionReceiver` 监听蓝牙 ACL 连接（手机）与 Apple USB 插入 → 拉起首页；新设备只展示首页；历史已连接设备自动开始连接并直接进入 CarPlay 页（连接页展示 loading 圆环 + 进度条 + 三步进度 + 当前阶段文案） |
-| CarPlay 实时投屏 | ⏳ 未接入 | 计划 2026-12-14 起按下方路线图推进 |
-| 无线 CarPlay | 🟡 打通握手到「投屏中」（离线 MFi 身份 + app 自建热点 + iAP2/AirPlay 配对），画面/音频/触控待接 | 见「CarPlay 接入（进行中）」 |
+| CarPlay 实时投屏 | ✅ 已接通（手机真机验证） | 无线/有线握手后全屏显示 iPhone 画面（SurfaceView 等比 letterbox）、音频输出、触摸回传（`CarPlayTouchMapper → AirPlaySession.sendTouch`）；连接页保留 loading/进度/步骤，连接后仅保留画面（BACK 回首页） |
+| 无线 CarPlay | ✅ 已接通 | 离线 MFi 身份 + app 自建热点/复用热点 + iAP2/AirPlay 配对，iPhone 加入热点后自动进入投屏；方向盘媒体键与 Siri 走同一会话 |
 | 方向盘按键 | ✅ 已接入（待实车按键验证） | Geely OneOS vendor 键（`200085/200087/200088/200231`）经车桥订阅：短按转发 CarPlay 播放/暂停、上一曲/下一曲，麦克风长按唤起 Siri；仅在 CarPlay 会话期间订阅；麦克风短按仍归车机语音，车机 HiCar 会抢长按（见已知限制） |
 | 车机仪表投送 | ⏳ 未开始 | 复用 DiPlay 的实现，见路线图 P3–P6 |
 
 ### 已知限制
 
-- **歌词**：`MediaSession` 不提供歌词，QQ/网易等放在私有通道；当前无来源时隐藏歌词区。需要歌词须接开放平台歌词接口。
+- **歌词**：`MediaSession` 与 CarPlay 都不提供歌词，QQ/网易等放在私有通道；当前无来源时：iPhone CarPlay 媒体用「专辑 · xxx / iPhone · CarPlay 音频 / 正在播放」三行兜底填充歌词区，其它播放器无歌词时隐藏歌词区。需要真实歌词须接开放平台歌词接口。
 - **CarPlay 实时**：协议栈已作为 `:engine` 模块就位（xcertplay 1.4.2 的 `:shared`，git subtree 同步），尚未接入 UI/会话（见路线图 D1）。
 - **车桥依赖**：`vehicle-bridge` 是独立 APK，需先安装并授权绑定，否则车辆卡显示“未连接”。
 - **平台差异**：厂商锁后台/省电策略会导致通知使用权、定位、媒体回调失效，需在车机设置里加自启动/白名单。
@@ -308,10 +308,11 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 要点：
 
-- 媒体会话选择顺序：**正在播放的会话 → 当前会话（仍在列表里，避免多 App 切换时跳）→ 暂停的会话 → 清空**，并过滤本 App 包名；播放状态映射为 `BluetoothPlayState`（`PLAYING/BUFFERING/CONNECTING → PLAYING`，`PAUSED/STOPPED/NONE → PAUSED`，其余 `STOPPED`）。
+- 媒体会话选择顺序：**本 App 的 CarPlay 会话正在播放 → 外部正在播放 → 本 App 的 CarPlay 会话 → 当前会话（仍在列表里，避免多 App 切换时跳）→ 外部暂停 → 有元数据的外部会话 → 清空**。本 App 包名的会话就是引擎的 `CarPlayMediaSessionService`（iPhone 正在播放）；连接 CarPlay 时优先绑定它，iPhone 未播放时仍显示「暂无媒体」，不再回退到演示歌曲。播放状态映射为 `BluetoothPlayState`（`PLAYING/BUFFERING/CONNECTING → PLAYING`，`PAUSED/STOPPED/NONE → PAUSED`，其余 `STOPPED`）。
+- **CarPlay 媒体控制**：首页播放/暂停、上一首/下一首、拖动进度都通过本 App 的 MediaSession transport 下发到引擎 `CarPlayRemotePlayer` → `CarPlayMediaSessionBridge` → iAP2 `PLAY/PAUSE/NEXT/PREVIOUS/SEEK`；手机播放状态/元数据/封面由引擎写回会话（`publish/publishArtwork`），App 只做绑定与展示，无需额外 iAP2 通道。
 - **空元数据防抖**：导航语音、提示音、来电铃声会临时创建“有播放状态、没有标题/歌手”的会话；当新 metadata 的标题与歌手都为空（或 metadata 为 null）时，保留上一首的标题/歌手/专辑，只更新播放状态，避免界面闪 “--”。部分字段为空时也保留该字段旧值；真正的停止由 `onSessionDestroyed` + A2DP 断开负责清空。
 - 读歌名需要**通知使用权**：`Settings.Secure("enabled_notification_listeners")` 含本 App 服务，或系统签名 `MEDIA_CONTENT_CONTROL`；未授权时会降级为 A2DP 播放状态，并只打一次日志，不 crash。授权入口：`AndroidSystemSource.openMediaSessionAccessSettings()`（跳系统“通知使用权”页）。
-- 建立 CarPlay 会话后，`CarPlayProtocolSource`（iAP2 元数据）会覆盖 `CarSystemInfo.bluetoothMediaInfo`；普通蓝牙音乐（A2DP）才走 MediaSession/A2DP 兜底。
+- 建立 CarPlay 会话后，媒体元数据来自引擎写回的本 App MediaSession（`CarPlayMediaSessionService`，`fromCarPlay=true`）；普通蓝牙音乐（A2DP）/车机其它 App 只有在没有 CarPlay 会话时才占用音乐卡。
 - A2DP Sink 广播仅作为兜底：`android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED` 与 `...PLAYING_STATE_CHANGED`（`STATE_PLAYING=10`、`STATE_NOT_PLAYING=11`）；已有 MediaSession 时忽略这两路广播，避免状态互相覆盖。
 - `AndroidSystemSource` 屏幕监听同时维护两块屏：`Display.DEFAULT_DISPLAY` → `mainHubDisplayState`（`DisplayId.MAIN_HU`）；另一块屏优先按名称关键字（`cluster`/`instrument`/`dashboard`/`gauge`/`仪表` 等）、再按 `FLAG_PRIVATE`、最后按首个有效非默认屏识别为仪表屏 → `instrumentDisplayState`（`DisplayId.INSTRUMENT`）。`onDisplayAdded/Removed` 会全量刷新；找不到仪表屏（手机/模拟器）时写回空状态。
 - 旋转映射：`ROTATION_0/180 → PORTRAIT`、`ROTATION_90 → LANDSCAPE`、`ROTATION_270 → LANDSCAPE_REVERSE`（模型无"反向竖屏"，180° 归 PORTRAIT）。
@@ -553,7 +554,10 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 - **热点由 app 自建（engine 0 改动）**：`core/data/system/AppCarPlayHotspot.kt` 用 `WifiManager.startLocalOnlyHotspot` 启动系统热点并读回实际 SSID/密码/频段/信道/安全类型（系统分配，app 不能指定 SSID/密码）；启动前持有 `WifiManager.MulticastLock`（tag `carplay-app-hotspot-mdns`，`CHANGE_WIFI_MULTICAST_STATE`）保证 Bonjour/mDNS 组播收包，`stop()` 时释放并清空 `lastCredentials`（停止后「本次实际热点」失效）；随后 `CarPlayConfigMapper` 把引擎映射为 `WirelessHotspotMode.MANUAL`（`ManualHotspotManager` 只附着已运行热点，不创建热点），`engine` 模块保持与 upstream `4629dd1` 完全一致。MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`ManualHotspotManager.findLocalHotspotInterface()` 按 `ap*`/softap 优先并在 `isUsableInterface` 排除 `dummy*`/primary，IPv4 host 即返回。
 - **当前行为（已验证）**：手机 02:34 点「连接」→ 日志 `hotspot backend=LocalOnlyHotspot iface=ap0 host=192.168.110.103` → `airplay connection accepted from /192.168.110.96` → pair-setup/pair-verify → 首页显示「CarPlay • 投屏中」「断开连接」。改为 app 自建热点后（13:41）日志显示 `hotspot backend=Manual hotspot iface=ap0 host=192.168.110.103`、`airplay listener attached advertised=192.168.110.103 port=7000`、`Bonjour services started`；RFCOMM 连接要求 iPhone 当前已连上车机蓝牙（`directlyConnected=1`），iPhone 未连接蓝牙时日志为 `wireless RFCOMM attempt=1/1 ... failed`（`directlyConnected=0`）——需先在 iPhone 蓝牙里连上车机再点「连接」；app 点「连接」后会先等 iPhone 蓝牙连上（最长 60s，期间不启动热点），超时会报错提示并清理热点，可直接重试。**尚未做**：视频/音频/触控渲染（当前 `NoOpMediaSink`）、手机名/电量/会话统计等卡片数据、断开重连与失败提示细化。
 - **连接历史与设置页（2026-12-15）**：`SettingInfo.connectionHistory` 按设备只保留**最后一次**成功连接（设备/蓝牙 MAC/USB/热点模式·SSID·密码·频段·信道·安全/网卡/时间 + `hotspotNameUserFilled` 标记热点名称/密码是否用户手填）；`HomeActivity.commitPendingConfig()` 成功后写入（自建热点的历史快照保留系统实际分配的 SSID/密码，标系统分配；落盘配置不保存自建热点信息）、`forgetSavedDevice()` 保留；设置页（`SettingsActivity`）已按新设计稿改版：主页面展示「当前连接 / 已配对设备（自动重连、删除、连接、添加新设备）/ 连接与热点配置 / 显示与音频（占位）/ 高级调试与硬件参数」；历史连接记录（「（用户手填）」/「（系统分配）」标识）、当前 `AppHotspotProbe`/`AppCarPlayHotspot` 探测结果（已保存热点注明「用户手填」或「自建热点 · 每次重新创建」）、设备与热点编辑（保存后下次连接生效，不打断当前会话；自建热点模式隐藏热点字段）已移至「高级调试与硬件参数」页。调试：`--ez seedHistory true` / `--ez clearHistory true`。
-- **下一步（D1）**：把 `NoOpMediaSink` 换成可渲染的视频/音频 sink 并显示投屏画面；补会话/设备信息；再验 USB 有线与实车。
+- **CarPlay 实时投屏已接通（2026-12-15 起）**：`AndroidMediaSink`（SurfaceView 渲染 + AudioTrack 输出）替换 `NoOpMediaSink`；连接成功后全屏显示 iPhone 画面（`ProjectionScreen` 等比 letterbox；连接页 loading/进度/步骤，连接态无顶栏、BACK 回首页）；触控 `MotionEvent → CarPlayTouchMapper → onTouch → AirPlaySession.sendTouch`（2 指 HID，与引擎 `AirPlayHid.TOUCH_CONTACTS=2` 一致）；方向盘媒体键/Siri 经 `SteeringKeySource` 订阅；`CarPlayProtocolSource.sessionListener` 回填手机名/型号/MAC、会话开始时间、画面分辨率；无线/有线流程均已真机验证通过。
+- **首页媒体卡与连接态（2026-12-16）**：连接 CarPlay 后优先绑定本 App 的 `CarPlayMediaSessionService`（`fromCarPlay=true`）作为媒体来源：iPhone 播放时显示歌曲/歌手/专辑/封面/进度，播放/暂停/上一首/下一首/拖动进度通过 MediaSession transport 回传 iPhone；无歌词时歌词区用「专辑 · xxx / iPhone · CarPlay 音频 / 正在播放」兜底；无真实媒体时显示「暂无媒体」（不再用演示歌曲占位，避免假播放按钮）；CarPlay 卡连接态显示手机名/连接方式/会话时长/画面分辨率/电量（若有），点击手机信息区域或三块信息 tile 直接跳投屏页。
+- **无线自动连接保护（2026-12-16）**：`HomeActivity.maybeAutoStartCarPlay()` 对无线历史设备先检查 iPhone 当前是否已连上本机蓝牙（`isPhoneConnected`，与引擎 `isIphoneBluetoothConnected` 同口径：HEADSET/A2DP 已连接或 `isConnected`）；未连接时不自动发起连接，留在首页（避免一启动就停在「等待 iPhone 蓝牙连接」页）；真车开机 iPhone 自动回连车机蓝牙后仍由 `ACL_CONNECTED` 广播触发自动连接。投屏连接页在 `WAITING_BLUETOOTH` 阶段追加提示「请在 iPhone 的「设置 → 蓝牙」里连接本机；连上后会自动继续。」。iPhone 蓝牙断开时无线会话会以 `iAP2 link ended` 结束，属正常断开路径，需重新连上蓝牙后再点「连接」。
+- **下一步（D1）**：实车验证 USB 有线与实车按键/触控；真实歌词按开放平台接口单独排期；补齐 3 指手势所需的多点 HID（当前 2 指）；iPhone 播放中（封面/控制按钮/上下一曲）与投屏触控需 iPhone 保持连接本机蓝牙后真机复验。
 
 ## 路线图：CarPlay 实时接入（2026-12-14 起）
 

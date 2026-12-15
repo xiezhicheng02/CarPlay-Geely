@@ -246,4 +246,101 @@ class HomeUiMapperTest {
         assertEquals(ThemeMode.AUTO, night.themeMode)
         assertTrue(night.autoNight)
     }
+
+    @Test
+    fun `connected carplay exposes session display battery and connection text`() {
+        val carSystem = CarSystemInfo(
+            carPlayInfo = CarPlayInfo(
+                isConnection = true,
+                carPlayPhoneInfo = CarPlayPhoneInfo(
+                    deviceName = "小谢的 iPhone",
+                    batteryPercent = 78,
+                    isCharging = true,
+                    connectionType = CarPlayConnectionType.WIRELESS_BT_WIFI,
+                ),
+                connectedAtMs = now - 42_000L,
+                displayWidth = 1280,
+                displayHeight = 720,
+            ),
+        )
+
+        val state = HomeUiMapper.map(
+            carSystem = carSystem,
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+
+        assertEquals("小谢的 iPhone", state.carPlay.phoneName)
+        assertEquals("00:42", state.carPlay.sessionText)
+        assertEquals("1280×720", state.carPlay.displayText)
+        assertEquals("78% · 充电中", state.carPlay.phoneBatteryText)
+        assertEquals("无线 CarPlay 已连接", state.carPlay.connectionTypeText)
+        assertEquals("投屏中", state.carPlay.statusText)
+    }
+
+    @Test
+    fun `phone carplay media fills music card with fallback lyric lines`() {
+        val artwork = byteArrayOf(1, 2, 3)
+        val carSystem = CarSystemInfo(
+            carPlayInfo = CarPlayInfo(
+                isConnection = true,
+                carPlayPhoneInfo = CarPlayPhoneInfo(connectionType = CarPlayConnectionType.WIRELESS_BT_WIFI),
+                connectedAtMs = now - 10_000L,
+            ),
+            bluetoothMediaInfo = BluetoothMediaInfo(
+                title = "晴天",
+                artist = "周杰伦",
+                album = "叶惠美",
+                playState = BluetoothPlayState.PLAYING,
+                positionMs = 10_000L,
+                durationMs = 269_000L,
+                volumePercent = 62,
+                canPlayPause = true,
+                canSkipNext = true,
+                canSkipPrevious = true,
+                artworkBytes = artwork,
+                artworkHash = artwork.contentHashCode(),
+                fromCarPlay = true,
+            ),
+        )
+
+        val state = HomeUiMapper.map(
+            carSystem = carSystem,
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+
+        assertTrue(state.music.hasMedia)
+        assertEquals("晴天", state.music.title)
+        assertEquals("周杰伦", state.music.artist)
+        assertEquals(listOf("专辑 · 叶惠美", "iPhone · CarPlay 音频", "正在播放"), state.music.lyrics)
+        assertTrue(state.music.canPlayPause)
+        assertTrue(state.music.canSkipNext)
+        assertTrue(state.music.canSkipPrevious)
+        assertEquals(artwork.toList(), state.music.artwork?.toList())
+    }
+
+    @Test
+    fun `non carplay bluetooth media keeps lyrics empty instead of fallback`() {
+        val carSystem = CarSystemInfo(
+            bluetoothMediaInfo = BluetoothMediaInfo(
+                title = "晴天",
+                artist = "周杰伦",
+                playState = BluetoothPlayState.PLAYING,
+                canPlayPause = true,
+            ),
+        )
+
+        val state = HomeUiMapper.map(
+            carSystem = carSystem,
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+
+        assertTrue(state.music.hasMedia)
+        assertTrue(state.music.lyrics.isEmpty())
+    }
 }

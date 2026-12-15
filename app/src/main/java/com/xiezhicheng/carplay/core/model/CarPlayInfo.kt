@@ -8,6 +8,11 @@ data class CarPlayInfo(
     val isConnection: Boolean = false,
     val carPlayPhoneInfo: CarPlayPhoneInfo = CarPlayPhoneInfo.Empty,
     val carPlayAudioInfo: CarPlayAudioInfo = CarPlayAudioInfo.Empty,
+    /** 本次会话建立时间（墙钟毫秒，用于首页“本次会话”时长）；0 表示未知。 */
+    val connectedAtMs: Long = 0L,
+    /** 当前主屏流分辨率（控制器创建后回填，用于首页“投屏画面”）；0 表示未知。 */
+    val displayWidth: Int = 0,
+    val displayHeight: Int = 0,
 ) {
     companion object {
         val Empty = CarPlayInfo()

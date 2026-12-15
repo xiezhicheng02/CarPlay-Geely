@@ -20,6 +20,7 @@ import com.xiezhicheng.carplay.core.view.design.HomeIcon
 import com.xiezhicheng.carplay.core.view.design.components.VehicleStatUi
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 
 /**
  * CarSystemInfo + SettingInfo -> HomeUiState。
@@ -72,6 +73,11 @@ object HomeUiMapper {
                 lastMs = settings.lastCarPlayConnectedAtMs,
                 nowMs = effectiveNowMs,
                 wirelessReady = wirelessReady,
+                connectedAtMs = carPlay.connectedAtMs,
+                displayWidth = carPlay.displayWidth,
+                displayHeight = carPlay.displayHeight,
+                batteryPercent = carPlay.carPlayPhoneInfo.batteryPercent,
+                isCharging = carPlay.carPlayPhoneInfo.isCharging,
             ),
             music = mapMusic(
                 nowMs = effectiveNowMs,
@@ -185,15 +191,41 @@ object HomeUiMapper {
         lastMs: Long,
         nowMs: Long,
         wirelessReady: Boolean,
+        connectedAtMs: Long,
+        displayWidth: Int,
+        displayHeight: Int,
+        batteryPercent: Int,
+        isCharging: Boolean,
     ): CarPlayCardUi {
         val wired = connected && connectionType == CarPlayConnectionType.WIRED_USB
         val wireless = connected && connectionType == CarPlayConnectionType.WIRELESS_BT_WIFI
+        val connectionTypeText = when {
+            !connected -> ""
+            wired -> "USB 有线 CarPlay 已连接"
+            wireless -> "无线 CarPlay 已连接"
+            else -> "CarPlay 已连接"
+        }
+        val batteryText = when {
+            !connected || batteryPercent < 0 -> ""
+            isCharging -> "${batteryPercent}% · 充电中"
+            else -> "${batteryPercent}%"
+        }
+        val sessionText = if (connected && connectedAtMs > 0L) {
+            formatSessionDuration((nowMs - connectedAtMs).coerceAtLeast(0L))
+        } else {
+            ""
+        }
+        val displayText = if (connected && displayWidth > 0 && displayHeight > 0) {
+            "${displayWidth}×${displayHeight}"
+        } else {
+            ""
+        }
         return CarPlayCardUi(
             connected = connected,
             statusText = HomeTexts.carPlayStatus(connected),
             phoneName = phoneName,
             lastConnectedText = if (connected) "" else HomeTexts.lastConnected(phoneName, lastMs, nowMs),
-            connectionTypeText = if (connected) HomeTexts.connectionType(connectionType) else "",
+            connectionTypeText = connectionTypeText,
             usbStatusText = if (wired) "已接入" else "未接入",
             usbHintText = if (wired) "USB 连接 · 正在投屏" else "插入数据线即自动连接",
             wirelessStatusText = when {
@@ -223,7 +255,23 @@ object HomeUiMapper {
                     synced = false,
                 )
             },
+            phoneBatteryText = batteryText,
+            sessionText = sessionText,
+            displayText = displayText,
         )
+    }
+
+    /** 本次会话时长：不足 1 小时显示 mm:ss，否则 hh:mm:ss。 */
+    private fun formatSessionDuration(ms: Long): String {
+        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+        }
     }
 
     /** 两次 MediaSession 回调之间按播放速率插值，避免进度条卡住。 */
@@ -266,6 +314,16 @@ object HomeUiMapper {
         }
 
         if (hasBluetoothMedia) {
+            // iPhone 通过 CarPlay 播放时 iAP2 不提供歌词；“歌词区域”用歌曲元数据兜底，避免空着。
+            val fallbackLyrics = if (connected && bluetoothMedia.fromCarPlay && bluetoothMedia.lyrics.isEmpty()) {
+                buildList {
+                    if (bluetoothMedia.album.isNotBlank()) add("专辑 · ${bluetoothMedia.album}")
+                    add("iPhone · CarPlay 音频")
+                    add(if (bluetoothMedia.playState == BluetoothPlayState.PLAYING) "正在播放" else "已暂停")
+                }.take(3)
+            } else {
+                emptyList()
+            }
             return MusicUi(
                 hasMedia = true,
                 title = bluetoothMedia.title,
@@ -280,7 +338,7 @@ object HomeUiMapper {
                 canSkipPrevious = bluetoothMedia.canSkipPrevious,
                 canSeek = bluetoothMedia.canSeek,
                 mediaAccessGranted = true,
-                lyrics = bluetoothMedia.lyrics,
+                lyrics = bluetoothMedia.lyrics.ifEmpty { fallbackLyrics },
                 artwork = bluetoothMedia.artworkBytes,
             )
         }

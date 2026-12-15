@@ -60,6 +60,8 @@ data class BluetoothMediaInfo(
     val artworkBytes: ByteArray? = null,
     /** artworkBytes 的内容哈希；0 表示无封面 */
     val artworkHash: Int = 0,
+    /** 当前媒体是否来自本 app 的 CarPlay MediaSession（iPhone 正在播放）。 */
+    val fromCarPlay: Boolean = false,
 ) {
     companion object {
         val Empty = BluetoothMediaInfo()

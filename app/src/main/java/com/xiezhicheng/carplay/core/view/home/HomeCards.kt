@@ -533,13 +533,26 @@ private fun ConnectedPhonePanel(
         verticalArrangement = if (stretch) Arrangement.SpaceBetween else Arrangement.Top,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = carPlay.phoneName.ifBlank { "iPhone" },
-                color = colors.textPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.weight(1f))
+            // 手机信息区（名称 + 连接方式）点击直接进入投屏页。
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenProjection)
+                    .padding(vertical = 4.dp),
+            ) {
+                Text(
+                    text = carPlay.phoneName.ifBlank { "iPhone" },
+                    color = colors.textPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (carPlay.connectionTypeText.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(text = carPlay.connectionTypeText, color = colors.textSecondary, fontSize = 13.sp)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
             HomeGhostButton(
                 text = "投屏",
                 icon = HomeIcon.CARPLAY.iconVector(),
@@ -551,12 +564,14 @@ private fun ConnectedPhonePanel(
             Spacer(Modifier.width(6.dp))
             HomeGhostButton(text = "Siri", icon = HomeIcon.MUSIC.iconVector(), compact = true, onClick = onSiri)
         }
-        if (carPlay.connectionTypeText.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(text = carPlay.connectionTypeText, color = colors.textSecondary, fontSize = 13.sp)
-        }
         Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenProjection),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             ConnectedInfoTile("手机电量", carPlay.phoneBatteryText.ifBlank { "--" }, Modifier.weight(1f))
             ConnectedInfoTile("本次会话", carPlay.sessionText.ifBlank { "--" }, Modifier.weight(1f))
             ConnectedInfoTile("投屏画面", carPlay.displayText.ifBlank { "--" }, Modifier.weight(1f))

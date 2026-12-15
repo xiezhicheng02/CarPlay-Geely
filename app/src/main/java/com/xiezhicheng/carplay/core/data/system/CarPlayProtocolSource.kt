@@ -11,6 +11,7 @@ import android.content.Context
 import android.util.Log
 import android.view.Surface
 import com.shilapi.xcertplay.airplay.AirPlayContact
+import com.shilapi.xcertplay.airplay.AirPlayDeviceInfo
 import com.shilapi.xcertplay.airplay.AirPlaySession
 import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.airplay.CarPlayMediaEngine
@@ -99,6 +100,22 @@ class CarPlayProtocolSource(
                 runCatching {
                     settings.saveLastCarPlayConnectedAt(System.currentTimeMillis())
                 }
+            }
+        }
+
+        override fun onDeviceInfo(session: AirPlaySession, info: AirPlayDeviceInfo) {
+            carSystemMutableFlow.update { old ->
+                val phone = old.carPlayInfo.carPlayPhoneInfo
+                old.copy(
+                    carPlayInfo = old.carPlayInfo.copy(
+                        carPlayPhoneInfo = phone.copy(
+                            deviceName = info.name.takeIf { it.isNotBlank() } ?: phone.deviceName,
+                            deviceIdentifier = info.deviceId.takeIf { it.isNotBlank() } ?: phone.deviceIdentifier,
+                            macAddress = info.wifiMac.takeIf { it.isNotBlank() } ?: phone.macAddress,
+                            modelName = info.model.takeIf { it.isNotBlank() } ?: phone.modelName,
+                        ),
+                    ),
+                )
             }
         }
 
@@ -274,6 +291,16 @@ class CarPlayProtocolSource(
                     vehicleStatusProvider = null,
                 )
                 controller = created
+                created.mainDisplay?.let { display ->
+                    carSystemMutableFlow.update { old ->
+                        old.copy(
+                            carPlayInfo = old.carPlayInfo.copy(
+                                displayWidth = display.widthPixels,
+                                displayHeight = display.heightPixels,
+                            ),
+                        )
+                    }
+                }
                 created.start()
                 projectionSurface?.let { surface ->
                     sink.setSurface(STREAM_MAIN_SCREEN, surface)
@@ -436,6 +463,7 @@ class CarPlayProtocolSource(
                 carPlayInfo = old.carPlayInfo.copy(
                     isConnection = true,
                     carPlayPhoneInfo = phoneInfo,
+                    connectedAtMs = System.currentTimeMillis(),
                 ),
             )
         }
