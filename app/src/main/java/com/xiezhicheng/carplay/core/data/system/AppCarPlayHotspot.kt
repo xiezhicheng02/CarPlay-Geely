@@ -32,12 +32,15 @@ data class AppHotspotCredentials(
 class AppCarPlayHotspot(context: Context) {
     private val appContext = context.applicationContext
     private var reservation: WifiManager.LocalOnlyHotspotReservation? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
 
     @SuppressLint("MissingPermission")
     fun start(timeoutMillis: Long = 20_000L): AppHotspotCredentials {
         stop()
         val wifiManager = appContext.getSystemService(WifiManager::class.java)
             ?: throw IllegalStateException("WifiManager is unavailable")
+        // 先持有组播锁：Bonjour/mDNS 依赖组播收包，否则 iPhone 的 AirPlay 发现可能收不到。
+        multicastLock = acquireMulticastLock(wifiManager)
         val latch = CountDownLatch(1)
         val handler = Handler(Looper.getMainLooper())
         var credentials: AppHotspotCredentials? = null
@@ -68,6 +71,7 @@ class AppCarPlayHotspot(context: Context) {
         try {
             wifiManager.startLocalOnlyHotspot(callback, handler)
         } catch (error: Throwable) {
+            stop()
             throw IllegalStateException("startLocalOnlyHotspot failed: ${error.message}", error)
         }
         val finished = latch.await(timeoutMillis, TimeUnit.MILLISECONDS)
@@ -80,19 +84,46 @@ class AppCarPlayHotspot(context: Context) {
             stop()
             throw error
         }
-        return credentials ?: run {
+        val started = credentials ?: run {
             stop()
             throw IllegalStateException("Local hotspot started without credentials")
         }
+        Log.i(
+            TAG,
+            "local hotspot started ssid=${started.ssid} band=${started.band} " +
+                "channel=${started.channel} multicastLock=${multicastLock?.isHeld == true}",
+        )
+        return started
     }
 
-    /** 关闭热点；可重复调用。 */
+    /** 关闭热点并释放组播锁；可重复调用。 */
     fun stop() {
+        val lock = multicastLock
+        multicastLock = null
+        if (lock != null) {
+            runCatching { if (lock.isHeld) lock.release() }
+                .onFailure { Log.w(TAG, "release multicast lock failed", it) }
+        }
         val current = reservation
         reservation = null
         if (current != null) {
             runCatching { current.close() }.onFailure { Log.w(TAG, "close local hotspot failed", it) }
         }
+    }
+
+    private fun acquireMulticastLock(wifiManager: WifiManager): WifiManager.MulticastLock {
+        val lock = wifiManager.createMulticastLock(MULTICAST_LOCK_TAG)
+        lock.setReferenceCounted(false)
+        try {
+            lock.acquire()
+        } catch (error: Throwable) {
+            runCatching { if (lock.isHeld) lock.release() }
+            throw IllegalStateException(
+                "acquire multicast lock failed: ${error.message ?: error.javaClass.simpleName}",
+                error,
+            )
+        }
+        return lock
     }
 
     private fun readCredentials(
@@ -175,5 +206,6 @@ class AppCarPlayHotspot(context: Context) {
 
     private companion object {
         const val TAG = "AppCarPlayHotspot"
+        const val MULTICAST_LOCK_TAG = "carplay-app-hotspot-mdns"
     }
 }

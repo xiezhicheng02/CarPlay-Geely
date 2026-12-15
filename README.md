@@ -444,7 +444,7 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
   - 映射：`core/data/system/CarPlayConfigMapper.kt`（纯函数 `build(...)` 便于测试）把设置转换为 `CarPlayRuntimeConfig` + `AirPlayConfig` + `AirPlayIdentity`；非法/缺省值回退默认（hostMac、linkLocal、MANUAL 热点参数、MFi 选项等）。无线模式必须选 `LOCAL_FILES` + 离线身份；系统 `LOCAL` 目标不存在于当前引擎。
   - 兼容迁移：旧默认（WIRED/USB_CH341/WIFI_P2P）在首次启动时由 `SettingsRepository.migrateToOfflineWirelessIfNeeded()` 一次性迁移为 `WIRELESS/LOCAL_FILES/LOCAL_ONLY_HOTSPOT`（标记 `cp_offline_wireless_migrated`）。
 - **连接流程**：`CarPlayProtocolSource` 负责 `CarPlayController` 生命周期；`HomeActivity` 在无线连接前依次请求 `BLUETOOTH_CONNECT`/`BLUETOOTH_ADVERTISE`、`NEARBY_WIFI_DEVICES`、定位权限，扫描已配对 `PHONE_SMART` 设备（未配对时引导开启可发现并跳系统蓝牙设置），随后 `carSystem.connectCarPlay()`。
-- **热点由 app 自建（engine 0 改动）**：`core/data/system/AppCarPlayHotspot.kt` 用 `WifiManager.startLocalOnlyHotspot` 启动系统热点并读回实际 SSID/密码/频段/信道/安全类型；随后 `CarPlayConfigMapper` 把引擎映射为 `WirelessHotspotMode.MANUAL`（`ManualHotspotManager` 只附着已运行热点，不创建热点），`engine` 模块保持与 upstream `4629dd1` 完全一致。MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`ManualHotspotManager.findLocalHotspotInterface()` 按 `ap*`/softap 优先并在 `isUsableInterface` 排除 `dummy*`/primary，IPv4 host 即返回。
+- **热点由 app 自建（engine 0 改动）**：`core/data/system/AppCarPlayHotspot.kt` 用 `WifiManager.startLocalOnlyHotspot` 启动系统热点并读回实际 SSID/密码/频段/信道/安全类型；启动前持有 `WifiManager.MulticastLock`（tag `carplay-app-hotspot-mdns`，`CHANGE_WIFI_MULTICAST_STATE`）保证 Bonjour/mDNS 组播收包，`stop()` 时释放；随后 `CarPlayConfigMapper` 把引擎映射为 `WirelessHotspotMode.MANUAL`（`ManualHotspotManager` 只附着已运行热点，不创建热点），`engine` 模块保持与 upstream `4629dd1` 完全一致。MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`ManualHotspotManager.findLocalHotspotInterface()` 按 `ap*`/softap 优先并在 `isUsableInterface` 排除 `dummy*`/primary，IPv4 host 即返回。
 - **当前行为（已验证）**：手机 02:34 点「连接」→ 日志 `hotspot backend=LocalOnlyHotspot iface=ap0 host=192.168.110.103` → `airplay connection accepted from /192.168.110.96` → pair-setup/pair-verify → 首页显示「CarPlay • 投屏中」「断开连接」。改为 app 自建热点后（13:41）日志显示 `hotspot backend=Manual hotspot iface=ap0 host=192.168.110.103`、`airplay listener attached advertised=192.168.110.103 port=7000`、`Bonjour services started`；RFCOMM 连接要求 iPhone 当前已连上车机蓝牙（`directlyConnected=1`），iPhone 未连接蓝牙时日志为 `wireless RFCOMM attempt=1/1 ... failed`（`directlyConnected=0`）——需先在 iPhone 蓝牙里连上车机再点「连接」。**尚未做**：视频/音频/触控渲染（当前 `NoOpMediaSink`）、手机名/电量/会话统计等卡片数据、断开重连与失败提示细化。
 - **下一步（D1）**：把 `NoOpMediaSink` 换成可渲染的视频/音频 sink 并显示投屏画面；补会话/设备信息；再验 USB 有线与实车。
 
@@ -503,6 +503,7 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 - 上游基线：`xcertplay` 1.4.2（`master`，commit `1298fb3`），拆分后的 subtree 分支为 `shared-for-engine`（`3e65513`），首次接入为 squash commit `fed394c` / merge `4629dd1`。
 - `:engine` 保留上游包名（`com.shilapi.xcertplay.*`）与源目录；本地只做构建文件/依赖适配（`engine/build.gradle` 使用 `libs.*`，对应别名补在 `gradle/libs.versions.toml`：`androidx-app`、`androidx-media3-*`、`bouncycastle`、`concentus`）。
+- **0 改动守卫**：`engine/` 必须与 `engine-upstream.lock` 记录的 subtree 基线一致；`./gradlew verifyEngineUntouched` 校验，并在 `:app` / `:engine` 等模块 `preBuild` 前自动执行（引擎有任何本地改动会直接让构建失败并列出文件）。
 - 同步命令、冲突策略与升级步骤见 [`docs/dev/SUBTREE.md`](docs/dev/SUBTREE.md)。
 - `:engine` 的 manifest 会合并权限与 3 个 service（`MyCarAppService`、`CarPlayVpnService`、`CarPlayMediaSessionService`）；`vehicle-api`/`vehicle-bridge` 从 Diplay-Geely 迁入，与 engine 无源码依赖。
 
