@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -315,7 +316,7 @@ private fun PairedDevicesCard(devices: List<PairedDeviceUi>, callbacks: Settings
         } else {
             devices.forEachIndexed { index, device ->
                 if (index > 0) RowDivider()
-                PairedDeviceRow(device, callbacks)
+                PairedDeviceRow(device, index, devices.lastIndex, callbacks)
             }
         }
         RowDivider()
@@ -340,7 +341,12 @@ private fun PairedDevicesCard(devices: List<PairedDeviceUi>, callbacks: Settings
 }
 
 @Composable
-private fun PairedDeviceRow(device: PairedDeviceUi, callbacks: SettingsCallbacks) {
+private fun PairedDeviceRow(
+    device: PairedDeviceUi,
+    index: Int,
+    lastIndex: Int,
+    callbacks: SettingsCallbacks,
+) {
     val colors = HomeTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
@@ -392,7 +398,24 @@ private fun PairedDeviceRow(device: PairedDeviceUi, callbacks: SettingsCallbacks
                 onClick = { callbacks.onConnectDevice(device) },
             )
         }
-        Spacer(Modifier.width(3.dp))
+        Spacer(Modifier.width(2.dp))
+        if (lastIndex > 0) {
+            Column(verticalArrangement = Arrangement.Center) {
+                OrderArrow(
+                    icon = SettingsIcons.ArrowUp,
+                    description = "上移",
+                    enabled = index > 0,
+                    onClick = { callbacks.onMoveDevice(device, -1) },
+                )
+                OrderArrow(
+                    icon = SettingsIcons.ArrowDown,
+                    description = "下移",
+                    enabled = index < lastIndex,
+                    onClick = { callbacks.onMoveDevice(device, 1) },
+                )
+            }
+        }
+        Spacer(Modifier.width(1.dp))
         Box(
             modifier = Modifier
                 .size(38.dp)
@@ -407,6 +430,30 @@ private fun PairedDeviceRow(device: PairedDeviceUi, callbacks: SettingsCallbacks
                 modifier = Modifier.size(18.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun OrderArrow(
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = HomeTheme.colors
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = if (enabled) colors.accent else colors.textTertiary.copy(alpha = 0.35f),
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

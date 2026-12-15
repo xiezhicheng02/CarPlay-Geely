@@ -31,7 +31,7 @@
 | 车辆数据 | ✅ 已接通（FX11） | 经 `vehicle-bridge` AIDL；无数据时显示占位，debug 用演示数据 |
 | 媒体信息 | ✅ 已完成 | 外部 App 的 MediaSession（需通知使用权）+ A2DP 兜底；连接 CarPlay 后优先绑定引擎的 CarPlay 媒体会话（`com.xiezhicheng.carplay` 自身包名），显示 iPhone 正在播放的歌曲/歌手/专辑/封面/进度，播放/暂停/上一首/下一首/拖动进度回传给 iPhone；无歌词时歌词区用「专辑 · xxx / iPhone · CarPlay 音频 / 正在播放」兜底；无媒体时显示「暂无媒体」 |
 | 位置与天气 | ✅ 已完成 | Geocoder + Open-Meteo（需定位权限，失败显示 `--`） |
-| 设置页 | ✅ 已完成（新设计稿） | 当前连接（设备/状态/断开）、已配对设备（上次连接/自动重连开关/删除/连接/添加新设备）、连接与热点配置（连接方式/热点频段/自动启动 CarPlay）、显示与音频（占位，暂未生效）、高级调试与硬件参数（进入高级页：设备与热点编辑、当前热点探测、历史连接记录）；历史按设备只保留最后一次，并标识热点名称/密码为「用户手填」或「系统分配」；与首页同一套设计系统与会话主题 |
+| 设置页 | ✅ 已完成（新设计稿） | 当前连接（设备/状态/断开）、已配对设备（上次连接/自动重连开关/删除/连接/上移下移排序/添加新设备）、连接与热点配置（连接方式/热点频段/自动启动 CarPlay）、显示与音频（占位，暂未生效）、高级调试与硬件参数（进入高级页：设备与热点编辑、当前热点探测、历史连接记录）；历史按设备只保留最后一次，并标识热点名称/密码为「用户手填」或「系统分配」；与首页同一套设计系统与会话主题 |
 | 设备接入自动拉起 | ✅ 已完成 | `DeviceConnectionReceiver` 监听蓝牙 ACL 连接（手机）与 Apple USB 插入 → 拉起首页；新设备只展示首页；历史已连接设备自动开始连接并直接进入 CarPlay 页（连接页展示 loading 圆环 + 进度条 + 三步进度 + 当前阶段文案） |
 | CarPlay 实时投屏 | ✅ 已接通（手机真机验证） | 无线/有线握手后全屏显示 iPhone 画面（SurfaceView 等比 letterbox）、音频输出、触摸回传（`CarPlayTouchMapper → AirPlaySession.sendTouch`）；连接页保留 loading/进度/步骤，连接后仅保留画面（BACK 回首页） |
 | 无线 CarPlay | ✅ 已接通 | 离线 MFi 身份 + app 自建热点/复用热点 + iAP2/AirPlay 配对，iPhone 加入热点后自动进入投屏；方向盘媒体键与 Siri 走同一会话 |
@@ -557,6 +557,7 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 - **CarPlay 实时投屏已接通（2026-12-15 起）**：`AndroidMediaSink`（SurfaceView 渲染 + AudioTrack 输出）替换 `NoOpMediaSink`；连接成功后全屏显示 iPhone 画面（`ProjectionScreen` 等比 letterbox；连接页 loading/进度/步骤，连接态无顶栏、BACK 回首页）；触控 `MotionEvent → CarPlayTouchMapper → onTouch → AirPlaySession.sendTouch`（2 指 HID，与引擎 `AirPlayHid.TOUCH_CONTACTS=2` 一致）；方向盘媒体键/Siri 经 `SteeringKeySource` 订阅；`CarPlayProtocolSource.sessionListener` 回填手机名/型号/MAC、会话开始时间、画面分辨率；无线/有线流程均已真机验证通过。
 - **首页媒体卡与连接态（2026-12-16）**：连接 CarPlay 后优先绑定本 App 的 `CarPlayMediaSessionService`（`fromCarPlay=true`）作为媒体来源：iPhone 播放时显示歌曲/歌手/专辑/封面/进度，播放/暂停/上一首/下一首/拖动进度通过 MediaSession transport 回传 iPhone；无歌词时歌词区用「专辑 · xxx / iPhone · CarPlay 音频 / 正在播放」兜底；无真实媒体时显示「暂无媒体」（不再用演示歌曲占位，避免假播放按钮）；CarPlay 卡连接态显示手机名/连接方式/会话时长/画面分辨率/电量（若有），点击手机信息区域或三块信息 tile 直接跳投屏页。
 - **无线自动连接保护（2026-12-16）**：`HomeActivity.maybeAutoStartCarPlay()` 对无线历史设备先检查 iPhone 当前是否已连上本机蓝牙（`isPhoneConnected`，与引擎 `isIphoneBluetoothConnected` 同口径：HEADSET/A2DP 已连接或 `isConnected`）；未连接时不自动发起连接，留在首页（避免一启动就停在「等待 iPhone 蓝牙连接」页）；真车开机 iPhone 自动回连车机蓝牙后仍由 `ACL_CONNECTED` 广播触发自动连接。投屏连接页在 `WAITING_BLUETOOTH` 阶段追加提示「请在 iPhone 的「设置 → 蓝牙」里连接本机；连上后会自动继续。」。iPhone 蓝牙断开时无线会话会以 `iAP2 link ended` 结束，属正常断开路径，需重新连上蓝牙后再点「连接」。
+- **历史设备直连与排序（2026-12-16）**：蓝牙已连接的手机中存在历史设备时，点首页「连接」**直接**按设置页「已配对设备」顺序选第一台已连蓝牙的历史设备连接（`pickConnectedHistoryDevice`，用该设备历史快照的热点配置 `toEngineConfig` + `ConnectionPlan.auto`），不再弹出「选择手机 / 确认热点信息」向导；多台历史设备同时连上本机蓝牙时按设置中的顺序取第一台；无已连历史设备时才走原向导（预选上次手机）。设置页「已配对设备」行新增上移/下移箭头（`SettingsCallbacks.onMoveDevice` → `SettingsRepository.moveHistoryDevice`，首行禁上移/末行禁下移、越界收敛；自动重连开关与「连接」按钮保留），顺序持久化在 `connectionHistory` 列表顺序；连接成功时同设备历史**原位更新**（`upsertConnectionHistory`，不置顶、不打乱用户排序），会话结束（断开/失败）时把最后断开 CarPlay 的设备**置顶**（`promoteHistoryDevice`，`lastSessionDeviceKey` 在 `beginConnect` 时记录）。单测 `ConnectionHistoryTest` 新增 pick-by-order / move 边界 / promote / upsert / toEngineConfig 用例。
 - **下一步（D1）**：实车验证 USB 有线与实车按键/触控；真实歌词按开放平台接口单独排期；补齐 3 指手势所需的多点 HID（当前 2 指）；iPhone 播放中（封面/控制按钮/上下一曲）与投屏触控需 iPhone 保持连接本机蓝牙后真机复验。
 
 ## 路线图：CarPlay 实时接入（2026-12-14 起）

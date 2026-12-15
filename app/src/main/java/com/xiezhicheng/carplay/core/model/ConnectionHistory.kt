@@ -105,6 +105,23 @@ fun mergeConnectionHistory(
 }
 
 /**
+ * 连接成功时更新历史：同一台设备已存在则**原位替换**（保留用户在设置页调整的顺序），
+ * 新设备才插到最前；不改变其它设备的相对顺序。
+ */
+fun upsertConnectionHistory(
+    history: List<ConnectionHistoryEntry>,
+    entry: ConnectionHistoryEntry,
+    max: Int = 20,
+): List<ConnectionHistoryEntry> {
+    val index = history.indexOfFirst { it.deviceKey == entry.deviceKey }
+    return if (index >= 0) {
+        history.toMutableList().apply { set(index, entry) }
+    } else {
+        (listOf(entry) + history).take(max.coerceAtLeast(1))
+    }
+}
+
+/**
  * 是否允许该历史设备自动重连（设置页「已配对设备」开关）：
  * - 显式配置了 [SettingInfo.autoReconnectKeys] 时按列表判断；
  * - 未配置（老版本升级/新安装）时默认仅最近一次成功连接的设备自动重连。
@@ -117,6 +134,59 @@ fun SettingInfo.isAutoReconnectEnabled(entry: ConnectionHistoryEntry): Boolean {
         entry.deviceKey in keys
     }
 }
+
+/**
+ * 按设置页顺序挑选「当前已连接本机蓝牙」的第一台历史设备（无线 CarPlay 直连用）：
+ * - 只匹配 [CarPlayTransportMode.WIRELESS] 且蓝牙 MAC 在 [connectedBluetoothMacs] 中的记录；
+ * - 顺序即设置页「已配对设备」顺序（历史列表顺序）；多台历史设备同时连接时取最靠前的一台。
+ */
+fun pickConnectedHistoryDevice(
+    history: List<ConnectionHistoryEntry>,
+    connectedBluetoothMacs: Set<String>,
+): ConnectionHistoryEntry? {
+    val connected = connectedBluetoothMacs.map { it.trim().uppercase() }.toSet()
+    if (connected.isEmpty()) return null
+    return history.firstOrNull { entry ->
+        entry.transport == CarPlayTransportMode.WIRELESS &&
+            entry.hotspotMode.let { true } &&
+            entry.bluetoothMac.trim().uppercase() in connected
+    }
+}
+
+/** 按历史快照还原本次直连的引擎配置（热点复用/自建策略由 [ConnectionPlan.auto] 决定）。 */
+fun ConnectionHistoryEntry.toEngineConfig(base: CarPlayEngineSettings): CarPlayEngineSettings {
+    if (transport != CarPlayTransportMode.WIRELESS) return base.copy(transport = transport)
+    return base.copy(
+        transport = CarPlayTransportMode.WIRELESS,
+        hotspotMode = hotspotMode,
+        hotspotSsid = hotspotSsid,
+        hotspotPassword = hotspotPassword,
+        hotspotBand = hotspotBand,
+        hotspotChannel = hotspotChannel,
+        hotspotSecurity = hotspotSecurity,
+        hotspotInterfaceName = hotspotInterfaceName,
+        hotspotInterfaceCode = hotspotInterfaceCode,
+    )
+}
+
+/** 把 [deviceKey] 对应的历史设备上移/下移 [delta] 位（越界收敛到首/尾；其它设备相对顺序不变）。 */
+fun moveConnectionHistory(
+    history: List<ConnectionHistoryEntry>,
+    deviceKey: String,
+    delta: Int,
+): List<ConnectionHistoryEntry> {
+    val index = history.indexOfFirst { it.deviceKey == deviceKey }
+    if (index < 0 || delta == 0) return history
+    val target = (index + delta).coerceIn(0, history.lastIndex)
+    if (target == index) return history
+    return history.toMutableList().apply { add(target, removeAt(index)) }
+}
+
+/** 把 [deviceKey] 对应的历史设备置顶（最后断开 CarPlay 的 iPhone 默认排最前）。 */
+fun promoteConnectionHistory(
+    history: List<ConnectionHistoryEntry>,
+    deviceKey: String,
+): List<ConnectionHistoryEntry> = moveConnectionHistory(history, deviceKey, -history.size)
 
 /**
  * 历史记录编解码（纯 Kotlin，JVM 可单测；字段用 URL-safe Base64 编码，避免分隔符/中文转义问题）。

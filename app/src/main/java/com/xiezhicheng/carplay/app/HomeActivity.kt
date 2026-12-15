@@ -45,7 +45,10 @@ import com.xiezhicheng.carplay.core.model.CarPlayHotspotBand
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotMode
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotSecurity
 import com.xiezhicheng.carplay.core.model.SettingInfo
+import com.xiezhicheng.carplay.core.model.ConnectionHistoryEntry
+import com.xiezhicheng.carplay.core.model.pickConnectedHistoryDevice
 import com.xiezhicheng.carplay.core.model.toConnectionHistoryEntry
+import com.xiezhicheng.carplay.core.model.toEngineConfig
 import com.xiezhicheng.carplay.core.model.UsbDeviceInfo
 import com.xiezhicheng.carplay.core.data.system.AppCarPlayHotspot
 import com.xiezhicheng.carplay.core.data.system.AppHotspotProbe
@@ -162,6 +165,12 @@ class HomeActivity : ComponentActivity(), HomeActions {
     private var pendingTarget: PendingConfig? = null
     private var pendingActive = false
 
+    /** 本次会话是否曾经连上过（用于断开时把最后断开 CarPlay 的设备置顶到设置页最前）。 */
+    private var wasConnected = false
+
+    /** 最近一次成功连接的设备键（`bt:<MAC>` / `usb:...`），断开时据此置顶历史。 */
+    private var lastSessionDeviceKey: String? = null
+
     private data class PendingConfig(
         val engine: CarPlayEngineSettings,
         val bluetooth: BluetoothDeviceInfo,
@@ -202,15 +211,29 @@ class HomeActivity : ComponentActivity(), HomeActions {
         lifecycleScope.launch {
             carSystem.carPlayStatus.collect { status ->
                 if (status.connected) {
+                    wasConnected = true
                     commitPendingConfig()
                     reuseAttempt = null
-                } else if (status.error) {
-                    rollbackPendingConfig()
-                    val failedReuse = reuseAttempt
-                    reuseAttempt = null
-                    if (failedReuse != null) {
-                        // 自动复用上次配置失败：回退到「从头开始/忘记该设备」，先弹窗让用户确认。
-                        forgetDialog = failedReuse
+                } else {
+                    if (wasConnected) {
+                        // 会话结束（断开/失败）：把最后断开 CarPlay 的手机置顶到设置页「已配对设备」最前。
+                        wasConnected = false
+                        val key = lastSessionDeviceKey
+                        lastSessionDeviceKey = null
+                        if (key != null) {
+                            lifecycleScope.launch {
+                                runCatching { container.settings.promoteHistoryDevice(key) }
+                            }
+                        }
+                    }
+                    if (status.error) {
+                        rollbackPendingConfig()
+                        val failedReuse = reuseAttempt
+                        reuseAttempt = null
+                        if (failedReuse != null) {
+                            // 自动复用上次配置失败：回退到「从头开始/忘记该设备」，先弹窗让用户确认。
+                            forgetDialog = failedReuse
+                        }
                     }
                 }
                 if (status.connected && !projectionAutoOpened) {
@@ -422,18 +445,31 @@ class HomeActivity : ComponentActivity(), HomeActions {
         lifecycleScope.launch {
             val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
             if (!info.autoStartCarPlay) return@launch
-            val entry = info.connectionHistory.firstOrNull() ?: return@launch
+            val history = info.connectionHistory
+            val first = history.firstOrNull() ?: return@launch
+            val entry = if (first.transport == CarPlayTransportMode.WIRED) {
+                first
+            } else {
+                // 无线：按设置页「已配对设备」顺序，取第一台当前已连上本机蓝牙的历史设备。
+                val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+                val connectedMacs = if (adapter == null) {
+                    emptySet()
+                } else {
+                    bondedPhones(adapter).filter { isPhoneConnected(adapter, it) }.map { it.address }.toSet()
+                }
+                pickConnectedHistoryDevice(history, connectedMacs) ?: return@launch
+            }
             if (entry.transport == CarPlayTransportMode.WIRED) {
                 val attached = appleIphoneUsbDevices().any {
                     it.vendorId == entry.usbVendorId && it.productId == entry.usbProductId
                 }
                 if (!attached) return@launch
             } else {
-                // 无线自动连接要求上次设备当前已连上本机蓝牙；否则会停在「等待 iPhone 蓝牙连接」页，
+                // 无线自动连接要求目标设备当前已连上本机蓝牙；否则会停在「等待 iPhone 蓝牙连接」页，
                 // 用户看到的就是卡在连接中。没有蓝牙连接时留在首页，等用户主动连接或设备接入广播触发。
-                val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+                val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return@launch
                 val address = entry.bluetoothMac
-                if (adapter == null || address.isBlank()) return@launch
+                if (address.isBlank()) return@launch
                 val btDevice = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: return@launch
                 if (!isPhoneConnected(adapter, btDevice)) return@launch
             }
@@ -560,51 +596,52 @@ class HomeActivity : ComponentActivity(), HomeActions {
             // 自建热点：不保存/不读取热点信息，每次都重新创建；
             // 复用本机热点 / 用户手填：使用上次成功保存的 SSID 与密码（系统不允许读取他人热点密码）。
             val existingAp = withContext(Dispatchers.IO) { AppHotspotProbe.probe() }
-            val reuseSsid = engine.hotspotSsid
-            val reusePassword = engine.hotspotPassword
-            val reuseBand = engine.hotspotBand
 
-            // (a) 上次手机已连接：复用上次记住的热点（仅 MANUAL），或按自建模式重新创建热点。
-            if (connectedLast && last != null) {
-                val reuseEngine = if (existingAp != null) {
-                    ConnectionPlan.reuse(engine, existingAp.name)
-                } else {
-                    null
-                }
-                if (reuseEngine != null) {
-                    val savedSsid = reuseEngine.hotspotSsid
-                    toast("复用本机热点「$savedSsid」，使用上次连接的手机「${displayName(last)}」")
+            // (a) 蓝牙已连接的手机中存在历史设备：按设置页「已配对设备」顺序选第一台直接连接，
+            // 不再弹出「选择手机 / 确认热点信息」向导；用该历史快照里的热点配置决定复用还是自建。
+            val pickedEntry = pickConnectedHistoryDevice(
+                info?.connectionHistory.orEmpty(),
+                connected.map { it.address }.toSet(),
+            )
+            val directDevice = pickedEntry?.let { entry ->
+                phones.firstOrNull { it.address.equals(entry.bluetoothMac, ignoreCase = true) }
+            } ?: last?.takeIf { connectedLast }
+            if (directDevice != null) {
+                val engineForDevice = pickedEntry?.toEngineConfig(engine) ?: engine
+                val plan = ConnectionPlan.auto(engineForDevice, existingAp?.name)
+                val name = displayName(directDevice)
+                val reusedSsid = plan.reusedSsid
+                if (reusedSsid != null) {
+                    toast("复用本机热点「$reusedSsid」，使用上次连接的手机「$name」")
                     beginConnect(
                         info = info ?: SettingInfo.Empty,
-                        engine = reuseEngine,
-                        btDevice = last,
+                        engine = plan.engine,
+                        btDevice = directDevice,
                         reuse = ForgetDeviceUi(
-                            deviceName = displayName(last),
-                            hotspotSsid = savedSsid,
+                            deviceName = name,
+                            hotspotSsid = reusedSsid,
                             mode = "MANUAL",
-                            message = "复用本机热点「$savedSsid」连接失败",
+                            message = "复用本机热点「$reusedSsid」连接失败",
                         ),
                     )
-                    return@launch
-                }
-                if (existingAp == null && engine.hotspotMode == CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT) {
-                    toast("使用上次连接的手机「${displayName(last)}」，车机将重新创建自建热点")
+                } else {
+                    toast("使用上次连接的手机「$name」，车机将重新创建自建热点")
                     beginConnect(
                         info = info ?: SettingInfo.Empty,
-                        engine = ConnectionPlan.selfBuild(engine.copy(hotspotBand = bandPreference)),
-                        btDevice = last,
+                        engine = plan.engine,
+                        btDevice = directDevice,
                         reuse = ForgetDeviceUi(
-                            deviceName = displayName(last),
+                            deviceName = name,
                             hotspotSsid = "",
                             mode = "LOCAL_ONLY",
-                            message = "使用上次连接的手机「${displayName(last)}」并自建热点失败",
+                            message = "使用上次连接的手机「$name」并自建热点失败",
                         ),
                     )
-                    return@launch
                 }
+                return@launch
             }
 
-            // (b) 否则从头走连接向导：选手机 → 确认热点信息（复用/自建/手动配置兜底）。
+            // (b) 没有已连蓝牙的历史设备：从头走连接向导：选手机 → 确认热点信息（复用/自建/手动配置兜底）。
             wizard = buildConnectWizard(existingAp, phones, connected, last, engine, bandPreference)
         }
     }
@@ -804,6 +841,20 @@ class HomeActivity : ComponentActivity(), HomeActions {
             pendingPrevious = PendingConfig(info.carPlayEngine, info.bluetoothDeviceInfo, info.usbDeviceInfo)
             pendingTarget = PendingConfig(engine, bt, usb)
             pendingActive = true
+            // 记录本次会话设备键（与 ConnectionHistoryEntry.deviceKey 一致），断开时据此置顶历史。
+            lastSessionDeviceKey = when (engine.transport) {
+                CarPlayTransportMode.WIRED -> ConnectionHistoryEntry(
+                    transport = CarPlayTransportMode.WIRED,
+                    usbVendorId = usb.vendorId,
+                    usbProductId = usb.productId,
+                    usbDeviceName = usb.deviceName,
+                    usbSerial = usb.serial,
+                ).deviceKey
+
+                CarPlayTransportMode.WIRELESS -> bt?.macAddress
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { "bt:${it.trim().uppercase()}" }
+            }
             runCatching {
                 repo.saveSettingInfo(info.copy(carPlayEngine = engine, bluetoothDeviceInfo = bt, usbDeviceInfo = usb))
             }
@@ -833,8 +884,9 @@ class HomeActivity : ComponentActivity(), HomeActions {
                     usbDeviceInfo = target.usb,
                 )
                 container.settings.saveSettingInfo(saved)
-                // 历史记录保留本次实际使用的热点信息（自建热点为系统分配的实际 SSID/密码）。
-                container.settings.appendConnectionHistory(
+                // 历史记录保留本次实际使用的热点信息（自建热点为系统分配的实际 SSID/密码）；
+                // 已有设备原位更新，保持用户在设置页调整的顺序（不把连接动作当成置顶）。
+                container.settings.upsertConnectionHistory(
                     saved.copy(carPlayEngine = historyEngine).toConnectionHistoryEntry(),
                 )
             }

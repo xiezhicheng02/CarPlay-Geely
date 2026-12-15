@@ -240,6 +240,14 @@ class SettingsViewModel(
         }
     }
 
+    /** 调整「已配对设备」顺序：`delta` 为 -1 上移一位、+1 下移一位；下次「连接」按此顺序选第一台已连蓝牙的手机。 */
+    fun onMoveDevice(device: PairedDeviceUi, delta: Int) {
+        viewModelScope.launch {
+            runCatching { settingsRepository.moveHistoryDevice(device.key, delta) }
+                .onFailure { e -> internal.update { it.copy(error = "保存失败：${e.message ?: "未知错误"}") } }
+        }
+    }
+
     // 显示与音频：本版仅页面占位（不改变实际行为、不持久化）。
     fun onDisplayModeChange(mode: ScreenDisplayMode) {
         internal.update { it.copy(displayMode = mode) }

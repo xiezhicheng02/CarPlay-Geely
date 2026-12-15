@@ -62,6 +62,7 @@ class SettingsActivity : ComponentActivity() {
                 startActivity(DeviceConnectionContract.actionIntent(this, device.toConnectedDevice(), force = true))
             },
             onRemoveDevice = viewModel::onRemoveDevice,
+            onMoveDevice = viewModel::onMoveDevice,
             onToggleAutoReconnect = viewModel::onToggleAutoReconnect,
             onAddDevice = {
                 // 回到首页并打开连接向导（选择手机 → 确认热点信息）。

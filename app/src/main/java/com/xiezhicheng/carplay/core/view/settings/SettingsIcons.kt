@@ -75,6 +75,22 @@ object SettingsIcons {
         )
     }
 
+    /** 上移历史设备（向上箭头）。 */
+    val ArrowUp: ImageVector by lazy {
+        build(
+            "ArrowUp",
+            "M7.41,15.41L12,10.83l4.59,4.58L18,14l-6,-6 -6,6z",
+        )
+    }
+
+    /** 下移历史设备（向下箭头）。 */
+    val ArrowDown: ImageVector by lazy {
+        build(
+            "ArrowDown",
+            "M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6z",
+        )
+    }
+
     /** 断开连接（断开的链环）。 */
     val Unlink: ImageVector by lazy {
         build(

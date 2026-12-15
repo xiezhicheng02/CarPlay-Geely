@@ -108,6 +108,8 @@ class SettingsCallbacks(
     val onDisconnect: () -> Unit = {},
     val onConnectDevice: (PairedDeviceUi) -> Unit = {},
     val onRemoveDevice: (PairedDeviceUi) -> Unit = {},
+    /** 调整历史设备顺序：`delta` 为 -1 上移一位、+1 下移一位。 */
+    val onMoveDevice: (PairedDeviceUi, Int) -> Unit = { _, _ -> },
     val onToggleAutoReconnect: (PairedDeviceUi, Boolean) -> Unit = { _, _ -> },
     val onAddDevice: () -> Unit = {},
     val onTransportChange: (CarPlayTransportMode) -> Unit = {},

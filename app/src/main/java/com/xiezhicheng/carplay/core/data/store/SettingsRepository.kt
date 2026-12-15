@@ -24,6 +24,9 @@ import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
 import com.xiezhicheng.carplay.core.model.ConnectionHistoryCodec
 import com.xiezhicheng.carplay.core.model.ConnectionHistoryEntry
 import com.xiezhicheng.carplay.core.model.mergeConnectionHistory
+import com.xiezhicheng.carplay.core.model.moveConnectionHistory
+import com.xiezhicheng.carplay.core.model.promoteConnectionHistory
+import com.xiezhicheng.carplay.core.model.upsertConnectionHistory
 import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
 import com.xiezhicheng.carplay.core.model.UsbDeviceInfo
@@ -404,6 +407,17 @@ class SettingsRepository(private val context: Context) {
         keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
 
     /** 覆盖写入历史记录（设置页编辑后保存）。 */
+    /**
+     * 连接成功时更新历史：同一台设备原位替换（保留用户在设置页调整的顺序），新设备插到最前；
+     * 与 [appendConnectionHistory] 的「置顶合并」不同，避免连接动作打乱用户排序。
+     */
+    suspend fun upsertConnectionHistory(entry: ConnectionHistoryEntry) {
+        context.settingsDataStore.edit { prefs ->
+            val current = ConnectionHistoryCodec.decode(prefs[KEY_CONNECTION_HISTORY] ?: "")
+            prefs[KEY_CONNECTION_HISTORY] = ConnectionHistoryCodec.encode(upsertConnectionHistory(current, entry))
+        }
+    }
+
     suspend fun saveConnectionHistory(history: List<ConnectionHistoryEntry>) {
         context.settingsDataStore.edit { prefs ->
             prefs[KEY_CONNECTION_HISTORY] = ConnectionHistoryCodec.encode(history)
@@ -430,6 +444,24 @@ class SettingsRepository(private val context: Context) {
             val base = if (stored.isEmpty()) history.map { it.deviceKey } else stored
             val updated = if (enabled) (base + deviceKey).distinct() else base.filterNot { it == deviceKey }
             prefs[KEY_AUTO_RECONNECT_KEYS] = encodeReconnectKeys(updated)
+        }
+    }
+
+    /** 调整某台历史设备的顺序（上移/下移一位；`delta` 为负数上移、正数下移），用于设置页「已配对设备」排序。 */
+    suspend fun moveHistoryDevice(deviceKey: String, delta: Int) {
+        context.settingsDataStore.edit { prefs ->
+            val current = ConnectionHistoryCodec.decode(prefs[KEY_CONNECTION_HISTORY] ?: "")
+            prefs[KEY_CONNECTION_HISTORY] =
+                ConnectionHistoryCodec.encode(moveConnectionHistory(current, deviceKey, delta))
+        }
+    }
+
+    /** 把某台历史设备移到最前（最后断开 CarPlay 的 iPhone 默认排最前）。 */
+    suspend fun promoteHistoryDevice(deviceKey: String) {
+        context.settingsDataStore.edit { prefs ->
+            val current = ConnectionHistoryCodec.decode(prefs[KEY_CONNECTION_HISTORY] ?: "")
+            prefs[KEY_CONNECTION_HISTORY] =
+                ConnectionHistoryCodec.encode(promoteConnectionHistory(current, deviceKey))
         }
     }
 
