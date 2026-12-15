@@ -350,16 +350,16 @@ private fun DeviceHotspotCard(form: SettingsForm, callbacks: SettingsCallbacks) 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FormField(
-                    label = "热点名称",
+                    label = "热点名称（用户手填）",
                     value = form.hotspotSsid,
                     placeholder = "留空使用默认 CarPlay-Geely",
                     modifier = Modifier.weight(1f),
                     onValueChange = { callbacks.onFormChange(form.copy(hotspotSsid = it)) },
                 )
                 FormField(
-                    label = "热点密码（8–63 位）",
+                    label = "热点密码（用户手填）",
                     value = form.hotspotPassword,
-                    placeholder = "留空使用默认 carplay1234",
+                    placeholder = "8–63 位，留空使用默认 carplay1234",
                     modifier = Modifier.weight(1f),
                     onValueChange = { callbacks.onFormChange(form.copy(hotspotPassword = it)) },
                 )
@@ -491,7 +491,7 @@ private fun CurrentHotspotCard(state: SettingsUiState, callbacks: SettingsCallba
             "已保存热点",
             if (savedMode == CarPlayHotspotMode.MANUAL) {
                 listOf(
-                    savedSsid.ifBlank { "CarPlay-Geely（默认）" },
+                    "${savedSsid.ifBlank { "—" }}（用户手填）",
                     hotspotBandLabel(savedBand),
                 ).joinToString(" · ")
             } else {
@@ -533,7 +533,7 @@ private fun HistoryCard(history: List<ConnectionHistoryEntry>) {
     SettingsSectionCard(
         icon = HomeIcon.SYNC,
         title = "历史连接记录",
-        subtitle = "成功连接后自动记录，最新在前 · 共 ${history.size} 条",
+        subtitle = "成功连接后自动记录，最新在前 · 每台设备仅保留最后一次 · 共 ${history.size} 条",
     ) {
         if (history.isEmpty()) {
             Text(
@@ -552,6 +552,7 @@ private fun HistoryCard(history: List<ConnectionHistoryEntry>) {
 @Composable
 private fun HistoryItem(entry: ConnectionHistoryEntry) {
     val colors = HomeTheme.colors
+    val wired = entry.transport == CarPlayTransportMode.WIRED
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -588,12 +589,19 @@ private fun HistoryItem(entry: ConnectionHistoryEntry) {
                     )
                     Spacer(Modifier.width(8.dp))
                     SmallBadge(
-                        text = if (entry.transport == CarPlayTransportMode.WIRED) "USB" else "无线",
+                        text = if (wired) "USB" else "无线",
                     )
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "蓝牙 ${entry.bluetoothMac.ifBlank { "—" }}",
+                    text = if (wired) {
+                        listOf(
+                            "USB ${entry.usbDeviceName.ifBlank { "—" }}",
+                            "序列号 ${entry.usbSerial.ifBlank { "—" }}",
+                        ).joinToString(" · ")
+                    } else {
+                        "蓝牙 ${entry.bluetoothMac.ifBlank { "—" }}"
+                    },
                     color = colors.textTertiary,
                     fontSize = 11.5.sp,
                 )
@@ -606,31 +614,39 @@ private fun HistoryItem(entry: ConnectionHistoryEntry) {
             )
         }
         Spacer(Modifier.height(8.dp))
-        Text(
-            text = buildList {
-                add(if (entry.hotspotMode == CarPlayHotspotMode.MANUAL) "复用本机热点" else "自建热点")
-                add("SSID ${entry.hotspotSsid.ifBlank { "—" }}")
-                add("密码 ${entry.hotspotPassword.ifBlank { "默认" }}")
-                add(hotspotBandLabel(entry.hotspotBand))
-                add("信道 ${entry.hotspotChannel}")
-                add(hotspotSecurityLabel(entry.hotspotSecurity))
-            }.joinToString(" · "),
-            color = colors.textSecondary,
-            fontSize = 12.5.sp,
-        )
-        if (entry.hotspotInterfaceName.isNotBlank() || entry.usbDeviceName.isNotBlank() || entry.usbSerial.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
+        if (wired) {
             Text(
                 text = buildList {
-                    if (entry.hotspotInterfaceName.isNotBlank()) {
-                        add("AP 网卡 ${entry.hotspotInterfaceName}" + if (entry.hotspotInterfaceCode.isNotBlank()) "（${entry.hotspotInterfaceCode}）" else "")
-                    }
-                    if (entry.usbDeviceName.isNotBlank()) add("USB ${entry.usbDeviceName}")
-                    if (entry.usbSerial.isNotBlank()) add("序列号 ${entry.usbSerial}")
+                    add("USB 连接")
+                    add("VID:PID %04X:%04X".format(entry.usbVendorId, entry.usbProductId))
+                    if (entry.bluetoothMac.isNotBlank()) add("蓝牙 ${entry.bluetoothMac}")
                 }.joinToString(" · "),
-                color = colors.textTertiary,
-                fontSize = 11.5.sp,
+                color = colors.textSecondary,
+                fontSize = 12.5.sp,
             )
+        } else {
+            // 热点名称/密码来源标识：复用本机热点为用户手填（含用户手填/车机热点），自建热点为系统分配。
+            val sourceLabel = if (entry.hotspotNameUserFilled) "用户手填" else "系统分配"
+            Text(
+                text = buildList {
+                    add(if (entry.hotspotMode == CarPlayHotspotMode.MANUAL) "复用本机热点" else "自建热点")
+                    add("SSID ${entry.hotspotSsid.ifBlank { "—" }}（$sourceLabel）")
+                    add("密码 ${entry.hotspotPassword.ifBlank { "—" }}（$sourceLabel）")
+                    add(hotspotBandLabel(entry.hotspotBand))
+                    add("信道 ${entry.hotspotChannel}")
+                    add(hotspotSecurityLabel(entry.hotspotSecurity))
+                }.joinToString(" · "),
+                color = colors.textSecondary,
+                fontSize = 12.5.sp,
+            )
+            if (entry.hotspotInterfaceName.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "AP 网卡 ${entry.hotspotInterfaceName}" + if (entry.hotspotInterfaceCode.isNotBlank()) "（${entry.hotspotInterfaceCode}）" else "",
+                    color = colors.textTertiary,
+                    fontSize = 11.5.sp,
+                )
+            }
         }
     }
 }

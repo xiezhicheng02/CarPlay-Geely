@@ -3,7 +3,7 @@ package com.xiezhicheng.carplay.core.vm.projection
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.xiezhicheng.carplay.core.data.system.CarPlayRunStatus
+import com.xiezhicheng.carplay.core.model.CarPlayRunStatus
 import com.xiezhicheng.carplay.core.view.projection.ProjectionUiState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted

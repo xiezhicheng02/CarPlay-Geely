@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -50,6 +51,8 @@ import com.xiezhicheng.carplay.core.data.system.AppCarPlayHotspot
 import com.xiezhicheng.carplay.core.data.system.AppHotspotProbe
 import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
 import com.xiezhicheng.carplay.core.model.ConnectionPlan
+import com.xiezhicheng.carplay.core.model.ConnectedDevice
+import com.xiezhicheng.carplay.core.model.ConnectedDeviceHistory
 import com.xiezhicheng.carplay.core.model.forgetSavedDevice
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
@@ -90,6 +93,13 @@ class HomeActivity : ComponentActivity(), HomeActions {
     /** 回滚配置的异步任务；确认「忘记设备」前先等它落盘，避免旧配置覆盖清空结果。 */
     private var rollbackJob: Job? = null
 
+    /** 设备接入事件（蓝牙 ACL / Apple USB）待处理；由 onNewIntent/onResume 触发。 */
+    private var pendingConnectedDevice: ConnectedDevice? = null
+
+    /** 自动接入去重：同一设备短时间内重复事件只处理一次（Receiver + Activity 可能各收到一次）。 */
+    private var lastAutoConnectKey: String? = null
+    private var lastAutoConnectAtMs = 0L
+
     private val forgetCallbacks = ForgetDeviceCallbacks(
         onConfirm = { confirmForgetDevice() },
         onCancel = { forgetDialog = null },
@@ -110,7 +120,10 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
 
     private val locationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            // 首次授权后，之前因缺权限而挂起的设备接入事件可以继续处理。
+            processPendingConnectedDevice()
+        }
 
     /** 无线 CarPlay 所需运行时权限（蓝牙 + 附近设备 + 定位）。 */
     private val wirelessPermissionLauncher =
@@ -166,6 +179,8 @@ class HomeActivity : ComponentActivity(), HomeActions {
             intent?.getBooleanExtra("demo", debuggable) ?: debuggable
         mediaAccessFlow.value = carSystem.hasMediaSessionAccess()
         requestLocationPermissionIfNeeded()
+        // 设备接入拉起首页：记录本次接入的设备，onResume 时判断是否历史设备并自动连接。
+        pendingConnectedDevice = DeviceConnectionContract.fromIntent(intent)
 
         // 连接建立后自动进入投屏页；断开后重置标志，便于下次连接再次自动进入。
         // 同时负责“仅成功后保存配置”：connected 提交，error 回滚到连接前的配置。
@@ -223,8 +238,9 @@ class HomeActivity : ComponentActivity(), HomeActions {
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val runStatus by carSystem.carPlayStatus.collectAsStateWithLifecycle()
-            LaunchedEffect(runStatus.message) {
-                runStatus.message?.let { toast(it) }
+            // 连接过程中的阶段文案已显示在连接页，不再用 Toast 重复；只在结束/失败/断开时提示。
+            LaunchedEffect(runStatus.message, runStatus.connecting) {
+                if (!runStatus.connecting) runStatus.message?.let { toast(it) }
             }
             val themeMode = state.status.themeMode
             val dark = when (themeMode) {
@@ -251,6 +267,69 @@ class HomeActivity : ComponentActivity(), HomeActions {
         carSystem.start()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == DeviceConnectionContract.ACTION_DEVICE_CONNECTED) {
+            pendingConnectedDevice = DeviceConnectionContract.fromIntent(intent)
+            processPendingConnectedDevice()
+        }
+    }
+
+    /**
+     * 处理设备接入：新设备只展示首页；历史已连接设备则自动开始连接并进入 CarPlay 页（展示 loading/进度）。
+     * 正在连接或已连接时忽略新的接入事件，避免打断会话。
+     */
+    private fun processPendingConnectedDevice() {
+        val device = pendingConnectedDevice ?: return
+        pendingConnectedDevice = null
+        val now = SystemClock.elapsedRealtime()
+        if (device.eventKey == lastAutoConnectKey && now - lastAutoConnectAtMs < 2_500L) return
+        lastAutoConnectKey = device.eventKey
+        lastAutoConnectAtMs = now
+        lifecycleScope.launch {
+            val status = carSystem.carPlayStatus.value
+            if (status.connected || status.connecting) return@launch
+            val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
+            if (!ConnectedDeviceHistory.isHistorical(device, info.connectionHistory, info)) {
+                // 新设备（未在历史记录里）：只拉起首页，不自动连接。
+                return@launch
+            }
+            when (device.transport) {
+                CarPlayTransportMode.WIRED -> {
+                    val usb = UsbDeviceInfo(
+                        vendorId = device.usbVendorId,
+                        productId = device.usbProductId,
+                        deviceName = device.usbDeviceName,
+                        serial = device.usbSerial,
+                    )
+                    beginConnect(
+                        info = info,
+                        engine = info.carPlayEngine.copy(transport = CarPlayTransportMode.WIRED),
+                        btDevice = null,
+                        usbDevice = usb,
+                    )
+                }
+
+                CarPlayTransportMode.WIRELESS -> {
+                    if (wirelessPermissionMissing().isNotEmpty()) return@launch
+                    val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return@launch
+                    if (!runCatching { adapter.isEnabled }.getOrDefault(false)) return@launch
+                    val btDevice = bondedPhones(adapter)
+                        .firstOrNull { it.address.equals(device.bluetoothAddress, ignoreCase = true) }
+                        ?: return@launch
+                    val existingAp = withContext(Dispatchers.IO) { AppHotspotProbe.probe() }
+                    val plan = ConnectionPlan.auto(info.carPlayEngine, existingAp?.name)
+                    beginConnect(
+                        info = info,
+                        engine = plan.engine,
+                        btDevice = btDevice,
+                    )
+                }
+            }
+        }
+    }
+
     private fun openProjection() {
         startActivity(Intent(this, CarPlayProjectionActivity::class.java))
     }
@@ -270,6 +349,7 @@ class HomeActivity : ComponentActivity(), HomeActions {
         // 用户可能刚在系统设置里授予“通知使用权”，回到页面时补一次
         mediaAccessFlow.value = carSystem.hasMediaSessionAccess()
         carSystem.refreshMediaSessions()
+        processPendingConnectedDevice()
     }
 
     // region HomeActions
@@ -318,7 +398,8 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
     // region 无线 CarPlay 前置检查（权限 → 蓝牙开启 → 热点探测 → 上次手机/向导）
 
-    private fun startWirelessConnect() {
+    /** 无线 CarPlay 所需运行时权限里尚未授予的部分。 */
+    private fun wirelessPermissionMissing(): List<String> {
         val missing = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) missing += Manifest.permission.BLUETOOTH_CONNECT
@@ -329,6 +410,11 @@ class HomeActivity : ComponentActivity(), HomeActions {
         }
         if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) missing += Manifest.permission.ACCESS_FINE_LOCATION
         if (!granted(Manifest.permission.ACCESS_COARSE_LOCATION)) missing += Manifest.permission.ACCESS_COARSE_LOCATION
+        return missing
+    }
+
+    private fun startWirelessConnect() {
+        val missing = wirelessPermissionMissing()
         if (missing.isNotEmpty()) {
             wirelessPermissionLauncher.launch(missing.toTypedArray())
             return
@@ -574,6 +660,9 @@ class HomeActivity : ComponentActivity(), HomeActions {
             runCatching {
                 repo.saveSettingInfo(info.copy(carPlayEngine = engine, bluetoothDeviceInfo = bt, usbDeviceInfo = usb))
             }
+            // 立即进入 CarPlay 页展示连接 loading/进度；连接成功后页面自然切到画面。
+            projectionAutoOpened = true
+            openProjection()
             carSystem.connectCarPlay()
         }
     }
@@ -723,17 +812,21 @@ class HomeActivity : ComponentActivity(), HomeActions {
 
     // endregion
 
-    /** 地理编码/天气需要定位权限；未授权时弹系统授权框。 */
+    /** 地理编码/天气需要定位权限；蓝牙设备接入识别需要 BLUETOOTH_CONNECT（Android 12+）。未授权时弹系统授权框。 */
     private fun requestLocationPermissionIfNeeded() {
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
         val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED) return
-        locationPermissionLauncher.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-            ),
-        )
+        val permissions = buildList {
+            if (fine != PackageManager.PERMISSION_GRANTED && coarse != PackageManager.PERMISSION_GRANTED) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !granted(Manifest.permission.BLUETOOTH_CONNECT)) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        }
+        if (permissions.isEmpty()) return
+        locationPermissionLauncher.launch(permissions.toTypedArray())
     }
 
     /** 车机首页全屏显示（隐藏状态栏/导航栏），由界面自己绘制时间与状态。 */

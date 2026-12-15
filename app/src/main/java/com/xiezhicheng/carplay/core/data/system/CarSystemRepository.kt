@@ -5,6 +5,7 @@ import android.view.Surface
 import com.shilapi.xcertplay.airplay.AirPlayContact
 import com.xiezhicheng.carplay.core.data.demo.DemoCarData
 import com.xiezhicheng.carplay.core.data.store.SettingsRepository
+import com.xiezhicheng.carplay.core.model.CarPlayRunStatus
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

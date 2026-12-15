@@ -26,29 +26,59 @@ data class ConnectionHistoryEntry(
     val hotspotInterfaceCode: String = "",
     val lastConnectedAtMs: Long = 0L,
 ) {
-    /** 去重键：同一手机 + 同一连接方式 + 同一 USB + 同一热点/网卡视为同一条记录。 */
-    val key: String
-        get() = listOf(
-            bluetoothMac,
-            transport.name,
-            usbSerial,
-            hotspotMode.name,
-            hotspotSsid,
-            hotspotInterfaceName,
-        ).joinToString("|")
+    /**
+     * 设备去重键：同一台设备（无线按蓝牙 MAC，有线按 USB 序列号/VID:PID）只保留一条记录，
+     * 再次连接成功时用本次（最后一次）的设备与热点信息覆盖旧记录。
+     */
+    val deviceKey: String
+        get() = when (transport) {
+            CarPlayTransportMode.WIRED -> listOf(
+                "usb",
+                usbVendorId.toString(),
+                usbProductId.toString(),
+                usbSerial.trim().lowercase(),
+                usbDeviceName.trim().lowercase(),
+            ).joinToString(":")
+
+            CarPlayTransportMode.WIRELESS -> {
+                val mac = bluetoothMac.trim().uppercase()
+                if (mac.isNotEmpty()) "bt:$mac" else "bt-name:${deviceName.trim().lowercase()}"
+            }
+        }
+
+    /** 兼容旧字段名：去重键即设备键。 */
+    val key: String get() = deviceKey
+
+    /**
+     * 热点名称是否由用户手填：
+     * - 复用本机热点（MANUAL）：SSID/密码来自用户输入（或用户在车机上设置的热点），历史里标识「用户手填」；
+     * - 自建热点（LOCAL_ONLY）：名称/密码由系统分配，历史里标识「系统分配」；
+     * - USB 连接：没有热点，不标识。
+     */
+    val hotspotNameUserFilled: Boolean
+        get() = transport == CarPlayTransportMode.WIRELESS && hotspotMode == CarPlayHotspotMode.MANUAL
 }
 
-/** 从一份完整的配置快照生成历史记录（连接成功时调用）。 */
+/**
+ * 从一份完整的配置快照生成历史记录（连接成功时调用）。
+ * 只记录与本次连接方式对应的设备信息：无线记蓝牙、有线记 USB；避免把上一次另一台手机的信息带进来。
+ * 热点字段保留本次实际使用的值（自建热点为系统分配的实际 SSID/密码，标识为「系统分配」）。
+ */
 fun SettingInfo.toConnectionHistoryEntry(nowMs: Long = System.currentTimeMillis()): ConnectionHistoryEntry {
     val engine = carPlayEngine
+    val wired = engine.transport == CarPlayTransportMode.WIRED
     return ConnectionHistoryEntry(
-        deviceName = bluetoothDeviceInfo.deviceName,
-        bluetoothMac = bluetoothDeviceInfo.macAddress,
+        deviceName = if (wired) {
+            usbDeviceInfo.deviceName.ifBlank { bluetoothDeviceInfo.deviceName }
+        } else {
+            bluetoothDeviceInfo.deviceName
+        },
+        bluetoothMac = if (wired) "" else bluetoothDeviceInfo.macAddress,
         transport = engine.transport,
-        usbVendorId = usbDeviceInfo.vendorId,
-        usbProductId = usbDeviceInfo.productId,
-        usbDeviceName = usbDeviceInfo.deviceName,
-        usbSerial = usbDeviceInfo.serial,
+        usbVendorId = if (wired) usbDeviceInfo.vendorId else 0,
+        usbProductId = if (wired) usbDeviceInfo.productId else 0,
+        usbDeviceName = if (wired) usbDeviceInfo.deviceName else "",
+        usbSerial = if (wired) usbDeviceInfo.serial else "",
         hotspotMode = engine.hotspotMode,
         hotspotSsid = engine.hotspotSsid,
         hotspotPassword = engine.hotspotPassword,
@@ -62,15 +92,15 @@ fun SettingInfo.toConnectionHistoryEntry(nowMs: Long = System.currentTimeMillis(
 }
 
 /**
- * 把一条历史记录合并进列表：同 [ConnectionHistoryEntry.key] 的旧记录替换并置顶，其余保持时间倒序。
- * 最多保留 [max] 条（默认 20）。
+ * 把一条历史记录合并进列表：同 [ConnectionHistoryEntry.deviceKey]（同一台设备）的旧记录被本次覆盖并置顶，
+ * 即每台设备只保留最后一次连接成功时的设备与热点信息；其余保持时间倒序，最多保留 [max] 条（默认 20）。
  */
 fun mergeConnectionHistory(
     history: List<ConnectionHistoryEntry>,
     entry: ConnectionHistoryEntry,
     max: Int = 20,
 ): List<ConnectionHistoryEntry> {
-    val rest = history.filterNot { it.key == entry.key }
+    val rest = history.filterNot { it.deviceKey == entry.deviceKey }
     return (listOf(entry) + rest).take(max.coerceAtLeast(1))
 }
 

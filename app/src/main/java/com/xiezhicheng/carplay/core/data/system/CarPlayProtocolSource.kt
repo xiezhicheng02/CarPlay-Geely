@@ -25,7 +25,9 @@ import com.shilapi.xcertplay.vehicle.VehicleLocationProvider
 import android.os.SystemClock
 import com.xiezhicheng.carplay.core.data.store.SettingsRepository
 import com.xiezhicheng.carplay.core.model.CarPlayAudioInfo
+import com.xiezhicheng.carplay.core.model.CarPlayConnectStage
 import com.xiezhicheng.carplay.core.model.CarPlayConnectionType
+import com.xiezhicheng.carplay.core.model.CarPlayRunStatus
 import com.xiezhicheng.carplay.core.model.CarPlayInfo
 import com.xiezhicheng.carplay.core.model.CarPlayPhoneInfo
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
@@ -40,14 +42,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** 面向 UI 的 CarPlay 协议运行状态。 */
-data class CarPlayRunStatus(
-    val connecting: Boolean = false,
-    val connected: Boolean = false,
-    val message: String? = null,
-    val error: Boolean = false,
-)
 
 /**
  * CarPlay 协议数据源：把 xcertplay 1.4.2 的 [CarPlayController] 接入 Home 的 [CarSystemInfo]。
@@ -121,7 +115,11 @@ class CarPlayProtocolSource(
     /** 建立会话：读取配置 → 映射 → 创建控制器并启动协议栈（失败给出可读状态）。 */
     fun connect() {
         if (controller != null || connectJob?.isActive == true) return
-        _status.value = CarPlayRunStatus(connecting = true, message = "正在启动 CarPlay…")
+        _status.value = CarPlayRunStatus(
+            connecting = true,
+            message = "正在启动 CarPlay…",
+            stage = CarPlayConnectStage.PREPARING,
+        )
         connectJob = scope.launch {
             val info = runCatching { withContext(Dispatchers.IO) { settings.settingInfoFlow.first() } }
                 .getOrElse { error ->
@@ -160,8 +158,20 @@ class CarPlayProtocolSource(
             ) {
                 val hotspot = AppCarPlayHotspot(context)
                 appHotspot = hotspot
+                _status.value = CarPlayRunStatus(
+                    connecting = true,
+                    message = "正在创建车机热点…",
+                    stage = CarPlayConnectStage.STARTING_HOTSPOT,
+                )
                 runCatching { withContext(Dispatchers.IO) { hotspot.start() } }
-                    .onSuccess { creds -> Log.i(TAG, "app hotspot started ssid=${creds.ssid} band=${creds.band}") }
+                    .onSuccess { creds ->
+                        Log.i(TAG, "app hotspot started ssid=${creds.ssid} band=${creds.band}")
+                        _status.value = CarPlayRunStatus(
+                            connecting = true,
+                            message = "热点已就绪，正在等待 iPhone 加入…",
+                            stage = CarPlayConnectStage.WAITING_IPHONE,
+                        )
+                    }
                     .getOrElse { error ->
                         Log.e(TAG, "start app hotspot failed", error)
                         hotspot.stop()
@@ -311,6 +321,7 @@ class CarPlayProtocolSource(
             _status.value = CarPlayRunStatus(
                 connecting = true,
                 message = "等待 iPhone 连接本机蓝牙（${localBluetoothName()}）…",
+                stage = CarPlayConnectStage.WAITING_BLUETOOTH,
             )
             delay(1_000L)
         }
@@ -418,23 +429,78 @@ class CarPlayProtocolSource(
     }
 
     private fun describe(status: CarPlayStatus): CarPlayRunStatus = when (status) {
-        is CarPlayStatus.Failed -> CarPlayRunStatus(message = "CarPlay 连接失败：${status.message}", error = true)
+        is CarPlayStatus.Failed -> CarPlayRunStatus(
+            message = "CarPlay 连接失败：${status.message}",
+            error = true,
+        )
         is CarPlayStatus.RunningControl, is CarPlayStatus.RunningWireless, is CarPlayStatus.WirelessActive ->
-            CarPlayRunStatus(connected = true, message = "CarPlay 已连接")
-        is CarPlayStatus.HotspotReady -> CarPlayRunStatus(connecting = true, message = "热点已就绪（${status.ssid}），等待 iPhone…")
-        is CarPlayStatus.DiscoveringMfi -> CarPlayRunStatus(connecting = true, message = "正在检测 MFi 协处理器…")
-        is CarPlayStatus.WaitingForMfi -> CarPlayRunStatus(connecting = true, message = "等待 MFi 协处理器连接…")
-        is CarPlayStatus.RequestingMfiPermission -> CarPlayRunStatus(connecting = true, message = "请允许 USB 设备访问…")
-        is CarPlayStatus.MfiReady -> CarPlayRunStatus(connecting = true, message = "MFi 已就绪，正在等待 iPhone…")
-        is CarPlayStatus.StartingHotspot -> CarPlayRunStatus(connecting = true, message = "正在启动车载热点…")
-        is CarPlayStatus.WaitingForPairedIphone -> CarPlayRunStatus(connecting = true, message = "等待已配对的 iPhone…")
-        is CarPlayStatus.ConnectingBluetooth -> CarPlayRunStatus(connecting = true, message = "正在连接蓝牙…")
-        is CarPlayStatus.DiscoveringIphone -> CarPlayRunStatus(connecting = true, message = "正在检测 iPhone…")
-        is CarPlayStatus.WaitingForIphone -> CarPlayRunStatus(connecting = true, message = "等待 iPhone 接入…")
-        is CarPlayStatus.RequestingIphonePermission -> CarPlayRunStatus(connecting = true, message = "请在 iPhone 上允许 CarPlay…")
+            CarPlayRunStatus(
+                connected = true,
+                message = "CarPlay 已连接",
+                stage = CarPlayConnectStage.CONNECTED,
+            )
+        is CarPlayStatus.HotspotReady -> CarPlayRunStatus(
+            connecting = true,
+            message = "热点已就绪（${status.ssid}），等待 iPhone…",
+            stage = CarPlayConnectStage.WAITING_IPHONE,
+        )
+        is CarPlayStatus.DiscoveringMfi -> CarPlayRunStatus(
+            connecting = true,
+            message = "正在检测 MFi 协处理器…",
+            stage = CarPlayConnectStage.PREPARING,
+        )
+        is CarPlayStatus.WaitingForMfi -> CarPlayRunStatus(
+            connecting = true,
+            message = "等待 MFi 协处理器连接…",
+            stage = CarPlayConnectStage.PREPARING,
+        )
+        is CarPlayStatus.RequestingMfiPermission -> CarPlayRunStatus(
+            connecting = true,
+            message = "请允许 USB 设备访问…",
+            stage = CarPlayConnectStage.PREPARING,
+        )
+        is CarPlayStatus.MfiReady -> CarPlayRunStatus(
+            connecting = true,
+            message = "MFi 已就绪，正在等待 iPhone…",
+            stage = CarPlayConnectStage.WAITING_IPHONE,
+        )
+        is CarPlayStatus.StartingHotspot -> CarPlayRunStatus(
+            connecting = true,
+            message = "正在创建车机热点…",
+            stage = CarPlayConnectStage.STARTING_HOTSPOT,
+        )
+        is CarPlayStatus.WaitingForPairedIphone -> CarPlayRunStatus(
+            connecting = true,
+            message = "等待已配对的 iPhone…",
+            stage = CarPlayConnectStage.WAITING_BLUETOOTH,
+        )
+        is CarPlayStatus.ConnectingBluetooth -> CarPlayRunStatus(
+            connecting = true,
+            message = "正在连接蓝牙…",
+            stage = CarPlayConnectStage.WAITING_BLUETOOTH,
+        )
+        is CarPlayStatus.DiscoveringIphone -> CarPlayRunStatus(
+            connecting = true,
+            message = "正在检测 iPhone…",
+            stage = CarPlayConnectStage.WAITING_IPHONE,
+        )
+        is CarPlayStatus.WaitingForIphone -> CarPlayRunStatus(
+            connecting = true,
+            message = "等待 iPhone 接入…",
+            stage = CarPlayConnectStage.WAITING_IPHONE,
+        )
+        is CarPlayStatus.RequestingIphonePermission -> CarPlayRunStatus(
+            connecting = true,
+            message = "请在 iPhone 上允许 CarPlay…",
+            stage = CarPlayConnectStage.WAITING_IPHONE,
+        )
         is CarPlayStatus.WaitingForReenumeration, is CarPlayStatus.SelectingConfiguration,
         is CarPlayStatus.OpeningDataPaths, is CarPlayStatus.Pairing, is CarPlayStatus.ConnectingControl,
-        is CarPlayStatus.AttachingNetwork -> CarPlayRunStatus(connecting = true, message = "正在建立 CarPlay 通道…")
+        is CarPlayStatus.AttachingNetwork -> CarPlayRunStatus(
+            connecting = true,
+            message = "正在建立 CarPlay 通道…",
+            stage = CarPlayConnectStage.STARTING_SESSION,
+        )
         is CarPlayStatus.ControlEnded -> CarPlayRunStatus(message = "CarPlay 会话已结束")
     }
 

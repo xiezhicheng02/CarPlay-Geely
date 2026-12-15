@@ -12,6 +12,12 @@ object ConnectionPlan {
     /** 复用热点时在表单 / 向导中展示的默认 SSID（仅当没有保存记录时使用）。 */
     const val DEFAULT_HOTSPOT_SSID = "CarPlay-Geely"
 
+    /** 无线自动连接的计划：最终下发给引擎的配置 + 本次是否复用了已保存的本机热点（SSID）。 */
+    data class AutoWirelessPlan(
+        val engine: CarPlayEngineSettings,
+        val reusedSsid: String?,
+    )
+
     /** 自建热点：忽略上次保存的热点信息，按「重新创建」生成连接配置。 */
     fun selfBuild(engine: CarPlayEngineSettings): CarPlayEngineSettings = engine.copy(
         transport = CarPlayTransportMode.WIRELESS,
@@ -40,6 +46,20 @@ object ConnectionPlan {
             hotspotSsid = ssid,
             hotspotInterfaceName = existingApName.ifBlank { engine.hotspotInterfaceName },
         )
+    }
+
+    /**
+     * 历史设备自动连接（蓝牙已连上本机）时的无线计划：
+     * 已有本机热点且上次成功配置为「复用本机热点」→ 复用（沿用上次保存的 SSID/密码/网卡）；
+     * 否则按「自建热点」重新创建（不读取、不保存热点名称/密码）。
+     */
+    fun auto(engine: CarPlayEngineSettings, existingApName: String?): AutoWirelessPlan {
+        val reuse = if (existingApName != null) reuse(engine, existingApName) else null
+        return if (reuse != null) {
+            AutoWirelessPlan(engine = reuse, reusedSsid = reuse.hotspotSsid)
+        } else {
+            AutoWirelessPlan(engine = selfBuild(engine), reusedSsid = null)
+        }
     }
 
     /** 复用模式是否具备可用的 SSID 与密码（开放热点允许空密码）。 */

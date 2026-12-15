@@ -36,6 +36,7 @@
             android:name=".app.HomeActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.CarPlayGeely"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -60,6 +61,21 @@
             android:label="CarPlay 投屏"
             android:screenOrientation="fullSensor"
             android:theme="@style/Theme.CarPlayGeely" />
+
+        <!-- 设备接入监听：蓝牙 ACL 连上 / Apple USB 插入 → 拉起首页；历史设备由首页自动连接并进入 CarPlay 页 -->
+        <receiver
+            android:name=".app.DeviceConnectionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/device_filter" />
+        </receiver>
 
         <!-- 离线 MFi 凭证（证书/私钥）通过 FileProvider 暴露为 content:// 给引擎读取；不导出 -->
         <provider
