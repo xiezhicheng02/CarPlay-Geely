@@ -37,8 +37,15 @@ import com.xiezhicheng.carplay.core.model.DisplayId
 import com.xiezhicheng.carplay.core.model.DisplayOrientation
 import com.xiezhicheng.carplay.core.model.SafeInset
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * 读取 Android 标准系统 API 数据源
@@ -55,6 +62,43 @@ import kotlinx.coroutines.flow.update
  * - 蓝牙媒体信息统一写入 [CarSystemInfo.bluetoothMediaInfo]；建立 CarPlay 会话后由
  *   CarPlayProtocolSource 覆盖（iAP2 元数据更完整）。
  */
+/** 音乐卡片音源选择结果（纯逻辑，便于单测） */
+internal enum class MediaSourceChoice {
+    /** 已连接 CarPlay：只使用引擎的 CarPlay MediaSession（iPhone） */
+    CARPLAY,
+
+    /** 未连接 CarPlay：车机本机第三方媒体，按优先级选择 */
+    LOCAL_PLAYING,
+    LOCAL_CURRENT,
+    LOCAL_PAUSED,
+    LOCAL_WITH_METADATA,
+
+    /** 没有可用音源 */
+    NONE,
+}
+
+/**
+ * 按 CarPlay 连接状态决定音乐卡片的音源：
+ * - 已连接：只选 CarPlay 通道（自身会话），不混入车机本机第三方播放器；
+ * - 未连接：只选车机本机媒体（播放中 → 当前会话 → 暂停 → 有元数据），不选 CarPlay 会话。
+ */
+internal fun chooseMediaSource(
+    carPlayConnected: Boolean,
+    ownPresent: Boolean,
+    localPlaying: Boolean,
+    localCurrent: Boolean,
+    localPaused: Boolean,
+    localWithMetadata: Boolean,
+): MediaSourceChoice = if (carPlayConnected) {
+    if (ownPresent) MediaSourceChoice.CARPLAY else MediaSourceChoice.NONE
+} else when {
+    localPlaying -> MediaSourceChoice.LOCAL_PLAYING
+    localCurrent -> MediaSourceChoice.LOCAL_CURRENT
+    localPaused -> MediaSourceChoice.LOCAL_PAUSED
+    localWithMetadata -> MediaSourceChoice.LOCAL_WITH_METADATA
+    else -> MediaSourceChoice.NONE
+}
+
 class AndroidSystemSource(
     private val context: Context,
     private val carSystemMutableFlow: MutableStateFlow<CarSystemInfo>
@@ -200,6 +244,23 @@ class AndroidSystemSource(
     private var mediaCallbackRegistered = false
     private var mediaAccessWarned = false
 
+    /** 观察 CarPlay 连接状态：连接/断开时重新挑选音乐卡片音源（CarPlay 通道 ↔ 本机媒体） */
+    private val mediaScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var carPlayConnectionJob: Job? = null
+
+    private fun observeCarPlayConnection() {
+        if (carPlayConnectionJob != null) return
+        carPlayConnectionJob = mediaScope.launch {
+            carSystemMutableFlow
+                .map { it.carPlayInfo.isConnection }
+                .distinctUntilChanged()
+                .collect { connected ->
+                    Log.i(TAG, "CarPlay connection changed: $connected -> refresh media selection")
+                    refreshMediaSessions()
+                }
+        }
+    }
+
     /** 当前活跃媒体会话变化（切歌、换 App、暂停/播放都会回调） */
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -273,11 +334,14 @@ class AndroidSystemSource(
      */
     private fun observeMedia() {
         observeMediaSessions()
+        observeCarPlayConnection()
         registerA2dpReceiver()
         registerVolumeReceiver()
     }
 
     private fun stopObserveMedia() {
+        carPlayConnectionJob?.cancel()
+        carPlayConnectionJob = null
         unbindMediaController()
         mediaSessionManager?.let {
             try {
@@ -330,24 +394,42 @@ class AndroidSystemSource(
     }
 
     /**
-     * 从活跃会话里挑一个用于展示：
-     * 1. 正在播放的会话（多个时取列表首个）；
-     * 2. 若当前选中的会话仍在列表里（例如正在暂停），保持选中，避免多 App 切换时来回跳；
-     * 3. 没有播放中的，退而取暂停的会话；
-     * 4. 都没有则清空。
+     * 从活跃会话里挑一个用于展示。
+     *
+     * 音乐卡片的音源按 CarPlay 连接状态切换（两条链路彼此独立）：
+     * - 已连接 CarPlay：只绑定引擎的 CarPlay MediaSession（iPhone 正在播放/空闲），
+     *   不再绑定车机本机的第三方播放器；iPhone 空闲时显示可点的「iPhone 音乐」卡；
+     * - 未连接 CarPlay：绑定车机本机的第三方媒体（正在播放 → 当前会话 → 暂停 → 有元数据）。
+     * 本 app 包名的会话就是引擎的 `CarPlayMediaSessionService`。
      */
     private fun syncMediaController(controllers: List<MediaController>) {
-        // 本 app 包名的会话是引擎的 CarPlay MediaSession（iPhone 通过 iAP2 上报的正在播放）；
-        // 其余是车机上的第三方播放器。iPhone 在播放/暂停时优先展示 CarPlay 会话。
         val ownCarPlay = controllers.firstOrNull { it.packageName == app.packageName }
         val others = controllers.filter { it.packageName != app.packageName }
         val current = mediaController
-        val playingOwn = ownCarPlay?.takeIf { isPlaying(it) }
+        val carPlayConnected = carSystemMutableFlow.value.carPlayInfo.isConnection
         val playingOther = others.firstOrNull { isPlaying(it) }
-        val keepCurrent = current?.takeIf { old -> controllers.any { it.sessionToken == old.sessionToken } }
+        val currentOther = current?.takeIf { old ->
+            old.packageName != app.packageName && controllers.any { it.sessionToken == old.sessionToken }
+        }
         val pausedOther = others.firstOrNull { playStateOf(it) == BluetoothPlayState.PAUSED }
         val withMetadata = others.firstOrNull { runCatching { it.metadata != null }.getOrDefault(false) }
-        val chosen = playingOwn ?: playingOther ?: ownCarPlay ?: keepCurrent ?: pausedOther ?: withMetadata
+        val chosen = when (
+            chooseMediaSource(
+                carPlayConnected = carPlayConnected,
+                ownPresent = ownCarPlay != null,
+                localPlaying = playingOther != null,
+                localCurrent = currentOther != null,
+                localPaused = pausedOther != null,
+                localWithMetadata = withMetadata != null,
+            )
+        ) {
+            MediaSourceChoice.CARPLAY -> ownCarPlay
+            MediaSourceChoice.LOCAL_PLAYING -> playingOther
+            MediaSourceChoice.LOCAL_CURRENT -> currentOther
+            MediaSourceChoice.LOCAL_PAUSED -> pausedOther
+            MediaSourceChoice.LOCAL_WITH_METADATA -> withMetadata
+            MediaSourceChoice.NONE -> null
+        }
 
         if (chosen?.sessionToken == current?.sessionToken) {
             // 同一个会话：只刷新元数据/状态，不重复注册回调
