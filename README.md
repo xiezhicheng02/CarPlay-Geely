@@ -229,9 +229,9 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 - 分层：页面 `core/view/settings/SettingsScreen.kt`（`SettingsUiState`、`SettingsCallbacks`、`SettingsForm`），状态/校验/保存 `core/vm/settings/SettingsViewModel.kt`（`SettingsViewModelFactory`），`SettingsActivity` 仅宿主（`onCreate` 设置 `SystemBarStyle`、主题、`SettingsCallbacks`）。
 - 入口：首页 CarPlay 卡片右上角「设置」→ `HomeActivity.onOpenSettings()`；同时把首页当前会话的手动主题覆盖（`ThemeMode.name`）放入 `EXTRA_THEME_OVERRIDE` 传给 `SettingsActivity`，保证同一会话内首页与设置页风格一致（覆盖不落盘）。
-- 内容（四块）：① **设备与热点**：设备名称、蓝牙 MAC、连接方式（无线/USB）、USB 厂商/产品 ID/名称/序列号；热点模式（自建/复用本机热点）、热点名称/密码、频段（自动/2.4G/5G）、信道、安全类型（WPA2/WPA3/WPA2/WPA3/开放）、AP 网卡名称/编码；② **当前热点信息**：`AppHotspotProbe` 探测到的 AP 网卡/IP/MAC、当前热点模式、已保存热点、本次实际热点（`AppCarPlayHotspot.lastCredentials`）+「刷新探测」；③ **历史连接记录**：最近成功连接过的设备与对应热点（设备/蓝牙 MAC/USB/热点模式/SSID/密码/频段/信道/安全/网卡/时间），最新在前，上限 20 条；④ **界面设置（预留）**：显示界面设置占位（显示布局/明暗主题/首页卡片 · 即将支持）。
-- 保存语义：只更新 `bluetoothDeviceInfo` / `usbDeviceInfo` / `carPlayEngine`（transport + 热点全部字段）；不碰主题、MFi 身份、配对记录、历史与服务端字段。校验：MAC 格式、USB ID 0..65535、SSID ≤32、密码留空或 8–63、信道 0..165（2.4G 1–13、5G 36–165）；「还原修改」回到当前已保存值，保存成功后 `dirty` 复位并提示「已保存」。
-- 历史记录：`HomeActivity.commitPendingConfig()` 成功连接时 `saveSettingInfo(saved)` 后 `appendConnectionHistory(saved.toConnectionHistoryEntry())`；`saveSettingInfo` 不写 `connection_history`，避免设置页旧快照覆盖历史；`forgetSavedDevice()` 清设备/热点/配对但保留历史。
+- 内容（四块）：① **设备与热点**：设备名称、蓝牙 MAC、连接方式（无线/USB）、USB 厂商/产品 ID/名称/序列号；热点模式（自建/复用本机热点）；热点名称/密码、频段（自动/2.4G/5G）、信道、安全类型（WPA2/WPA3/WPA2/WPA3/开放）、AP 网卡名称/编码（仅复用本机热点模式显示与保存，自建热点由系统每次重新创建）；② **当前热点信息**：`AppHotspotProbe` 探测到的 AP 网卡/IP/MAC、当前热点模式、已保存热点、本次实际热点（`AppCarPlayHotspot.lastCredentials`）+「刷新探测」；③ **历史连接记录**：最近成功连接过的设备与对应热点（设备/蓝牙 MAC/USB/热点模式/SSID/密码/频段/信道/安全/网卡/时间），最新在前，上限 20 条；④ **界面设置（预留）**：显示界面设置占位（显示布局/明暗主题/首页卡片 · 即将支持）。
+- 保存语义：只更新 `bluetoothDeviceInfo` / `usbDeviceInfo` / `carPlayEngine`（transport + 热点字段）；不碰主题、MFi 身份、配对记录、历史与服务端字段。自建热点模式不保存热点字段（保存时清空 SSID/密码/频段/信道/安全/网卡，也不校验）；复用本机热点模式校验 MAC 格式、USB ID 0..65535、SSID ≤32、非开放热点密码须为 8–63 位（开放热点可留空）、信道 0..165（2.4G 1–13、5G 36–165）；「还原修改」回到当前已保存值，保存成功后 `dirty` 复位并提示「已保存」。
+- 历史记录：`HomeActivity.commitPendingConfig()` 成功连接时 `saveSettingInfo(saved)` 后 `appendConnectionHistory(saved.copy(carPlayEngine = engineWithActualHotspot(target.engine)).toConnectionHistoryEntry())`——自建热点不落盘热点信息，但历史快照保留本次系统实际分配的 SSID/密码/频段/信道/安全；复用/手填历史为保存的配置。`saveSettingInfo` 不写 `connection_history`，避免设置页旧快照覆盖历史；`forgetSavedDevice()` 清设备/热点/配对但保留历史。
 - 调试入口：`--ez seedHistory true` 注入 3 条样例历史、`--ez clearHistory true` 清空，用于在没有真实连接记录时预览列表。
 
 ### `core/model/` —— 数据形状
@@ -251,6 +251,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - 枚举只存**稳定 key**（`"hud"`、`WIFI_P2P` 一类），不存中文文案、不存资源 id；
 - 未知值用统一哨兵：整型 `-1`、可空类型 `null`、枚举 `UNKNOWN` / `Empty` 伴生对象；
 - `SettingInfo` 里的 `connectState` 只是**磁盘快照**，实时状态看 `CarSystemInfo`。
+- `ConnectionPlan`（`ConnectionPlan.kt`）：自建热点计划（每次重新创建、清空热点信息）、复用热点计划（上次 SSID/密码/频段/安全/网卡，SSID 与密码可用才复用）、手填计划（保存输入值，密码未改时保留原安全类型）、成功落盘策略（自建清空热点字段、复用/手填保留）；单测 `ConnectionPlanTest`。
 - `ConnectionHistoryEntry`（`ConnectionHistory.kt`）：一次成功连接的完整快照（设备名/蓝牙 MAC/USB 三项/热点模式·SSID·密码·频段·信道·安全·网卡名·编码/时间）+ `mergeConnectionHistory`（同设备+同热点去重置顶，上限 20）+ `ConnectionHistoryCodec`（首行 `v1`，URL-safe Base64 字段，纯 Kotlin 可单测）；`SettingInfo.connectionHistory` 持久化，`forgetSavedDevice()` 保留历史。
 
 ### `core/data/store/` —— 持久化边界
@@ -498,19 +499,22 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 - **连接流程（2026-12-15 更新：USB 探测 → 热点探测/复用/自建 → 手动兜底）**：点「连接」：
   1. **探测 USB**：`UsbManager.deviceList` 中只认 Apple 设备（`vendorId == 0x05AC`），判定为有线并 `beginConnect(transport=WIRED)`；其他 USB（行车记录仪等）忽略，继续走无线流程。
   2. **探测本机热点**：`AppHotspotProbe.probe()` 查找处于开启状态的 AP 网卡（`ap*`/`softap*`/`wifiap*`，`isUp && !isLoopback`，带 site-local IPv4）：
-     - 有 AP 网卡且上次成功保存过热点 SSID → 复用该热点（`hotspotMode=MANUAL`，写 `hotspotInterfaceName`）；
-     - 无 AP 网卡 → 自建本地热点（`LOCAL_ONLY_HOTSPOT`，由 `AppCarPlayHotspot` 启动 `LocalOnlyHotspot` 并读回实际 SSID/密码/频段/信道/安全类型）。
+     - 有 AP 网卡且上次成功保存的模式为「复用本机热点（`MANUAL`）」、SSID 与密码可用（密码 8–63 位或开放热点）→ 复用该热点，使用上次记住的 SSID/密码/频段/安全类型（写 `hotspotInterfaceName`）；
+     - 无 AP 网卡且上次模式为自建热点（`LOCAL_ONLY_HOTSPOT`）→ 重新自建本地热点（`AppCarPlayHotspot` 启动 `LocalOnlyHotspot` 并读回实际 SSID/密码/频段/信道/安全类型）；**自建热点不读取、不保存热点信息，每次连接都重新创建**（`ConnectionPlan.selfBuild`）；
      - 注：Android 不向第三方 App 开放读取系统热点密码，复用热点时需要上次保存的 SSID/密码；读不到则走第 3 步手填。
   3. **手动配置兜底**：任何一步无法直接复用/自建（无 AP 且无法自建、或热点信息缺失）时，弹连接向导第 2 步让用户填写热点 SSID、密码、网卡名称（如 `ap0`）与网卡编码（非必填），第 1 步选择已配对 iPhone（显示已连接/未连接，预选上次手机）。
-  - **保存与复用**：只有在连接成功（`carPlayStatus == connected`）时才把本次配置（USB 设备信息 / 蓝牙手机 / 热点 SSID、密码、频段、网卡名称与编码 / transport）写入 DataStore；连接失败/出错则回滚到连接前快照。下次点击「连接」时：USB 识别到同一 Apple 设备 → 直接有线；无线时若上次手机已连接 → 直接用上次保存的热点配置连接；若 AP 仍在运行但 SSID 匹配上次保存值 → 复用；否则再走向导。`LOCAL_ONLY` 成功后会把系统实际分配的 SSID/密码/频段/信道回写到 `carPlayEngine.hotspot*`，供下次 AP 复用时匹配。
-   - **复用失败回退（忘记设备）**：复用上次保存的热点/手机配置连接失败并回滚后，弹「删除无法复用的配置？」确认窗（显示手机 / 热点 / 方式与失败原因）：
+  - **保存与复用（`ConnectionPlan`，纯 Kotlin 可单测）**：只有在连接成功（`carPlayStatus == connected`）时才把本次配置写入 DataStore；连接失败/出错则回滚到连接前快照。
+    - 设备信息：始终保存本次连接的蓝牙手机（名称/MAC）与 USB 信息（`bluetoothDeviceInfo` / `usbDeviceInfo`）。
+    - 自建热点：`ConnectionPlan.forPersistence` 清空 `hotspotSsid/hotspotPassword/hotspotBand/hotspotChannel/hotspotSecurity/hotspotInterfaceName/hotspotInterfaceCode`，只保留 `transport=WIRELESS` 与 `hotspotMode=LOCAL_ONLY_HOTSPOT`——**不保存热点信息，下次连接重新创建**；系统实际分配的 SSID/密码仅写入本次历史快照（`engineWithActualHotspot`）。
+    - 复用本机热点 / 用户手填：保存本次使用的 SSID、密码、频段、安全类型、AP 网卡名称/编码（`ConnectionPlan.manual`）；下次点击「连接」时，若上次手机已连接且本机 AP 仍在运行 → 直接用上次记住的 SSID/密码复用（`ConnectionPlan.reuse`）；若 AP 在但手机未连接/SSID 或密码缺失 → 向导预填上次 SSID/密码让用户确认或修改；手填内容成功后同样被记住，下次自动沿用。
+   - **复用失败回退（忘记设备）**：复用上次保存的热点/手机配置连接失败并回滚后，弹「删除无法复用的配置？」确认窗（显示手机 / 热点 / 方式与失败原因；自建热点信息本就不保存，该窗只清手机/USB/配对，下次仍重新创建热点）：
      - 「取消」：保留已保存配置与配对，用户可稍后重试（如先连 iPhone 蓝牙再点连接）；
      - 「删除并重新连接」：`SettingInfo.forgetSavedDevice()` 清空手机 / USB / 热点字段与配对记录（保留 MFi 身份密钥、主题、主机 MAC 等引擎参数），随后自动重新走「连接」探测，从选手机/热点配置开始。
      - 调试入口：`adb shell am start -n com.xiezhicheng.carplay/.app.HomeActivity --ez showForget true` 预览确认弹窗。
   - `CarPlayProtocolSource` 负责 `CarPlayController` 生命周期；无线连接前会等 iPhone 蓝牙连上（最长 60s，期间不启动热点，超时提示并清理热点）。无已配对设备时仍走配对引导（开启 2 分钟可发现 + 跳系统蓝牙设置）。
-- **热点由 app 自建（engine 0 改动）**：`core/data/system/AppCarPlayHotspot.kt` 用 `WifiManager.startLocalOnlyHotspot` 启动系统热点并读回实际 SSID/密码/频段/信道/安全类型；启动前持有 `WifiManager.MulticastLock`（tag `carplay-app-hotspot-mdns`，`CHANGE_WIFI_MULTICAST_STATE`）保证 Bonjour/mDNS 组播收包，`stop()` 时释放；随后 `CarPlayConfigMapper` 把引擎映射为 `WirelessHotspotMode.MANUAL`（`ManualHotspotManager` 只附着已运行热点，不创建热点），`engine` 模块保持与 upstream `4629dd1` 完全一致。MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`ManualHotspotManager.findLocalHotspotInterface()` 按 `ap*`/softap 优先并在 `isUsableInterface` 排除 `dummy*`/primary，IPv4 host 即返回。
+- **热点由 app 自建（engine 0 改动）**：`core/data/system/AppCarPlayHotspot.kt` 用 `WifiManager.startLocalOnlyHotspot` 启动系统热点并读回实际 SSID/密码/频段/信道/安全类型（系统分配，app 不能指定 SSID/密码）；启动前持有 `WifiManager.MulticastLock`（tag `carplay-app-hotspot-mdns`，`CHANGE_WIFI_MULTICAST_STATE`）保证 Bonjour/mDNS 组播收包，`stop()` 时释放并清空 `lastCredentials`（停止后「本次实际热点」失效）；随后 `CarPlayConfigMapper` 把引擎映射为 `WirelessHotspotMode.MANUAL`（`ManualHotspotManager` 只附着已运行热点，不创建热点），`engine` 模块保持与 upstream `4629dd1` 完全一致。MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`ManualHotspotManager.findLocalHotspotInterface()` 按 `ap*`/softap 优先并在 `isUsableInterface` 排除 `dummy*`/primary，IPv4 host 即返回。
 - **当前行为（已验证）**：手机 02:34 点「连接」→ 日志 `hotspot backend=LocalOnlyHotspot iface=ap0 host=192.168.110.103` → `airplay connection accepted from /192.168.110.96` → pair-setup/pair-verify → 首页显示「CarPlay • 投屏中」「断开连接」。改为 app 自建热点后（13:41）日志显示 `hotspot backend=Manual hotspot iface=ap0 host=192.168.110.103`、`airplay listener attached advertised=192.168.110.103 port=7000`、`Bonjour services started`；RFCOMM 连接要求 iPhone 当前已连上车机蓝牙（`directlyConnected=1`），iPhone 未连接蓝牙时日志为 `wireless RFCOMM attempt=1/1 ... failed`（`directlyConnected=0`）——需先在 iPhone 蓝牙里连上车机再点「连接」；app 点「连接」后会先等 iPhone 蓝牙连上（最长 60s，期间不启动热点），超时会报错提示并清理热点，可直接重试。**尚未做**：视频/音频/触控渲染（当前 `NoOpMediaSink`）、手机名/电量/会话统计等卡片数据、断开重连与失败提示细化。
-- **连接历史与设置页（2026-12-15）**：`SettingInfo.connectionHistory` 记录每次成功连接（设备/蓝牙 MAC/USB/热点模式·SSID·密码·频段·信道·安全/网卡/时间）；`HomeActivity.commitPendingConfig()` 成功后写入、`forgetSavedDevice()` 保留；设置页（`SettingsActivity`）展示历史连接记录与当前 `AppHotspotProbe`/`AppCarPlayHotspot` 探测结果，并允许编辑设备与热点配置（保存后下次连接生效，不打断当前会话）；「界面设置」区暂为占位。调试：`--ez seedHistory true` / `--ez clearHistory true`。
+- **连接历史与设置页（2026-12-15）**：`SettingInfo.connectionHistory` 记录每次成功连接（设备/蓝牙 MAC/USB/热点模式·SSID·密码·频段·信道·安全/网卡/时间）；`HomeActivity.commitPendingConfig()` 成功后写入（自建热点的历史快照保留系统实际分配的 SSID/密码；落盘配置不保存自建热点信息）、`forgetSavedDevice()` 保留；设置页（`SettingsActivity`）展示历史连接记录与当前 `AppHotspotProbe`/`AppCarPlayHotspot` 探测结果，并允许编辑设备与热点配置（保存后下次连接生效，不打断当前会话；自建热点模式隐藏热点字段）；「界面设置」区暂为占位。调试：`--ez seedHistory true` / `--ez clearHistory true`。
 - **下一步（D1）**：把 `NoOpMediaSink` 换成可渲染的视频/音频 sink 并显示投屏画面；补会话/设备信息；再验 USB 有线与实车。
 
 ## 路线图：CarPlay 实时接入（2026-12-14 起）

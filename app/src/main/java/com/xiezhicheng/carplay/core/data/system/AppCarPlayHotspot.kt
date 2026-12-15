@@ -97,8 +97,9 @@ class AppCarPlayHotspot(context: Context) {
         return started
     }
 
-    /** 关闭热点并释放组播锁；可重复调用。 */
+    /** 关闭热点并释放组播锁；可重复调用。停止后本次实际热点凭据失效。 */
     fun stop() {
+        lastCredentials = null
         val lock = multicastLock
         multicastLock = null
         if (lock != null) {

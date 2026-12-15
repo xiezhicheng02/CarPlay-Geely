@@ -49,8 +49,10 @@ import com.xiezhicheng.carplay.core.model.UsbDeviceInfo
 import com.xiezhicheng.carplay.core.data.system.AppCarPlayHotspot
 import com.xiezhicheng.carplay.core.data.system.AppHotspotProbe
 import com.xiezhicheng.carplay.core.model.CarPlayTransportMode
+import com.xiezhicheng.carplay.core.model.ConnectionPlan
 import com.xiezhicheng.carplay.core.model.forgetSavedDevice
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
+import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.xiezhicheng.carplay.core.view.home.ConnectWizardCallbacks
 import com.xiezhicheng.carplay.core.view.home.ConnectWizardDevice
 import com.xiezhicheng.carplay.core.view.home.ConnectWizardUi
@@ -362,45 +364,42 @@ class HomeActivity : ComponentActivity(), HomeActions {
             val last = phones.firstOrNull { it.address == lastMac }
             val connectedLast = last != null && connected.any { it.address == last.address }
 
-            // 第二步：探测本机是否存在开启中的热点（AP 网卡）。SSID/密码来自上次成功保存的配置，
-            // 系统未开放读取他人热点密码；读不到时由向导让用户手动填写。
+            // 第二步：探测本机是否存在开启中的热点（AP 网卡）。
+            // 自建热点：不保存/不读取热点信息，每次都重新创建；
+            // 复用本机热点 / 用户手填：使用上次成功保存的 SSID 与密码（系统不允许读取他人热点密码）。
             val existingAp = withContext(Dispatchers.IO) { AppHotspotProbe.probe() }
             val reuseSsid = engine.hotspotSsid
             val reusePassword = engine.hotspotPassword
             val reuseBand = engine.hotspotBand
 
-            // (a) 上次手机已连接 + 热点已知：直接按上次配置连接（复用本机热点 / 自建热点）。
+            // (a) 上次手机已连接：复用上次记住的热点（仅 MANUAL），或按自建模式重新创建热点。
             if (connectedLast && last != null) {
-                if (existingAp != null && reuseSsid.isNotBlank()) {
-                    toast("复用本机热点「$reuseSsid」，使用上次连接的手机「${displayName(last)}」")
+                val reuseEngine = if (existingAp != null) {
+                    ConnectionPlan.reuse(engine, existingAp.name)
+                } else {
+                    null
+                }
+                if (reuseEngine != null) {
+                    val savedSsid = reuseEngine.hotspotSsid
+                    toast("复用本机热点「$savedSsid」，使用上次连接的手机「${displayName(last)}」")
                     beginConnect(
                         info = info ?: SettingInfo.Empty,
-                        engine = engine.copy(
-                            transport = CarPlayTransportMode.WIRELESS,
-                            hotspotMode = CarPlayHotspotMode.MANUAL,
-                            hotspotSsid = reuseSsid,
-                            hotspotPassword = reusePassword,
-                            hotspotBand = reuseBand,
-                            hotspotInterfaceName = existingAp.name,
-                        ),
+                        engine = reuseEngine,
                         btDevice = last,
                         reuse = ForgetDeviceUi(
                             deviceName = displayName(last),
-                            hotspotSsid = reuseSsid,
+                            hotspotSsid = savedSsid,
                             mode = "MANUAL",
-                            message = "复用本机热点「$reuseSsid」连接失败",
+                            message = "复用本机热点「$savedSsid」连接失败",
                         ),
                     )
                     return@launch
                 }
                 if (existingAp == null && engine.hotspotMode == CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT) {
-                    toast("使用上次连接的手机「${displayName(last)}」")
+                    toast("使用上次连接的手机「${displayName(last)}」，车机将重新创建自建热点")
                     beginConnect(
                         info = info ?: SettingInfo.Empty,
-                        engine = engine.copy(
-                            transport = CarPlayTransportMode.WIRELESS,
-                            hotspotMode = CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT,
-                        ),
+                        engine = ConnectionPlan.selfBuild(engine),
                         btDevice = last,
                         reuse = ForgetDeviceUi(
                             deviceName = displayName(last),
@@ -416,9 +415,9 @@ class HomeActivity : ComponentActivity(), HomeActions {
             // (b) 否则从头走连接向导：选手机 → 确认热点信息（复用/自建/手动配置兜底）。
             val noAp = existingAp == null
             val note = if (noAp) {
-                "未检测到本机热点（无 AP 网卡/热点未开启）：车机将自建热点（LocalOnlyHotspot），实际名称/密码以系统启动后为准。"
+                "未检测到本机热点（无 AP 网卡/热点未开启）：车机将自建热点（LocalOnlyHotspot），每次连接由系统重新创建，实际名称/密码以系统启动后为准，无需填写。"
             } else {
-                "检测到本机热点 AP 网卡 ${existingAp!!.name}（${existingAp.hostAddress}）：将复用该热点；系统不允许读取热点密码，请核对/填写 SSID 与密码。"
+                "检测到本机热点 AP 网卡 ${existingAp!!.name}（${existingAp.hostAddress}）：将复用该热点；系统不允许读取热点密码，请核对/填写上次保存的 SSID 与密码（可修改，成功后记住）。"
             }
             wizard = ConnectWizardUi(
                 step = 0,
@@ -431,14 +430,14 @@ class HomeActivity : ComponentActivity(), HomeActions {
                 },
                 selectedAddress = last?.address,
                 ssid = when {
-                    noAp -> engine.hotspotSsid.ifBlank { "CarPlay-Geely" }
-                    else -> reuseSsid.ifBlank { "CarPlay-Geely" }
+                    noAp -> ""
+                    else -> reuseSsid.ifBlank { ConnectionPlan.DEFAULT_HOTSPOT_SSID }
                 },
                 password = when {
-                    noAp -> engine.hotspotPassword.ifBlank { "carplay1234" }
+                    noAp -> ""
                     else -> reusePassword
                 },
-                band = when (if (noAp) engine.hotspotBand else reuseBand) {
+                band = when (if (noAp) CarPlayHotspotBand.AUTO else reuseBand) {
                     CarPlayHotspotBand.GHZ_2_4 -> 1
                     CarPlayHotspotBand.GHZ_5 -> 2
                     else -> 0
@@ -504,20 +503,20 @@ class HomeActivity : ComponentActivity(), HomeActions {
         lifecycleScope.launch {
             val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
             wizard = null
-            val engine = info.carPlayEngine.copy(
-                transport = CarPlayTransportMode.WIRELESS,
-                hotspotMode = if (manual) CarPlayHotspotMode.MANUAL else CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT,
-                hotspotSsid = if (manual) ssid else info.carPlayEngine.hotspotSsid,
-                hotspotPassword = if (manual) password else info.carPlayEngine.hotspotPassword,
-                hotspotBand = band,
-                hotspotSecurity = if (manual && password.length in 8..63) {
-                    CarPlayHotspotSecurity.WPA2
-                } else {
-                    info.carPlayEngine.hotspotSecurity
-                },
-                hotspotInterfaceName = if (manual) current.interfaceName.trim() else "",
-                hotspotInterfaceCode = if (manual) current.interfaceCode.trim() else "",
-            )
+            val engine = if (manual) {
+                // 复用本机热点 / 用户手填：保存用户填写的 SSID、密码、频段与网卡，下次自动沿用。
+                ConnectionPlan.manual(
+                    engine = info.carPlayEngine,
+                    ssid = ssid,
+                    password = password,
+                    band = band,
+                    interfaceName = current.interfaceName,
+                    interfaceCode = current.interfaceCode,
+                )
+            } else {
+                // 自建热点：不保存热点名称/密码，每次连接由系统重新创建。
+                ConnectionPlan.selfBuild(info.carPlayEngine)
+            }
             beginConnect(
                 info = info,
                 engine = engine,
@@ -589,18 +588,24 @@ class HomeActivity : ComponentActivity(), HomeActions {
         lifecycleScope.launch {
             val info = runCatching { container.settings.settingInfoFlow.first() }.getOrNull() ?: return@launch
             runCatching {
+                // 自建热点不落盘热点信息（下次重新创建）；复用/手填保存用户的 SSID/密码。
+                val persisted = ConnectionPlan.forPersistence(target.engine)
+                val historyEngine = engineWithActualHotspot(target.engine)
                 val saved = info.copy(
-                    carPlayEngine = engineWithActualHotspot(target.engine),
+                    carPlayEngine = persisted,
                     bluetoothDeviceInfo = target.bluetooth,
                     usbDeviceInfo = target.usb,
                 )
                 container.settings.saveSettingInfo(saved)
-                container.settings.appendConnectionHistory(saved.toConnectionHistoryEntry())
+                // 历史记录保留本次实际使用的热点信息（自建热点为系统分配的实际 SSID/密码）。
+                container.settings.appendConnectionHistory(
+                    saved.copy(carPlayEngine = historyEngine).toConnectionHistoryEntry(),
+                )
             }
         }
     }
 
-    /** 自建热点（LOCAL_ONLY）成功后，把系统实际分配的 SSID/密码/频段/信道回写到配置，供下次 AP 复用时匹配。 */
+    /** 生成本次连接的「实际热点」快照：仅用于历史记录；自建热点不写回 SettingInfo 供下次复用。 */
     private fun engineWithActualHotspot(engine: CarPlayEngineSettings): CarPlayEngineSettings {
         val actual = AppCarPlayHotspot.lastCredentials ?: return engine
         if (engine.transport != CarPlayTransportMode.WIRELESS) return engine
@@ -614,6 +619,12 @@ class HomeActivity : ComponentActivity(), HomeActions {
                 ManualHotspotBand.GHZ_5 -> CarPlayHotspotBand.GHZ_5
             },
             hotspotChannel = actual.channel,
+            hotspotSecurity = when (actual.security) {
+                ManualHotspotSecurity.OPEN -> CarPlayHotspotSecurity.OPEN
+                ManualHotspotSecurity.WPA2 -> CarPlayHotspotSecurity.WPA2
+                ManualHotspotSecurity.WPA3_TRANSITION -> CarPlayHotspotSecurity.WPA3_TRANSITION
+                ManualHotspotSecurity.WPA3 -> CarPlayHotspotSecurity.WPA3
+            },
         )
     }
 

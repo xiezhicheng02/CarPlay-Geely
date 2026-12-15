@@ -112,7 +112,7 @@ fun ConnectWizardOverlay(
             ) {
                 Column {
                     Text(
-                        text = if (wizard.step == 0) "选择 iPhone" else "确认热点信息",
+                        text = if (wizard.step == 0) "选择 iPhone" else if (wizard.mode == "MANUAL") "确认热点信息" else "确认连接",
                         color = colors.textPrimary,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -289,49 +289,57 @@ private fun StepConfirmHotspot(
         )
     }
     Spacer(Modifier.height(16.dp))
-    Text(text = "热点名称", color = colors.textSecondary, fontSize = 13.sp)
-    Spacer(Modifier.height(6.dp))
-    WizardTextField(
-        value = wizard.ssid,
-        onValueChange = callbacks.onSsidChange,
-        placeholder = "CarPlay-Geely",
-    )
-    Spacer(Modifier.height(12.dp))
-    Text(text = "热点密码（8–63 位）", color = colors.textSecondary, fontSize = 13.sp)
-    Spacer(Modifier.height(6.dp))
-    WizardTextField(
-        value = wizard.password,
-        onValueChange = callbacks.onPasswordChange,
-        placeholder = "carplay1234",
-    )
-    Spacer(Modifier.height(12.dp))
-    Text(text = "频段", color = colors.textSecondary, fontSize = 13.sp)
-    Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("自动", "2.4 GHz", "5 GHz").forEachIndexed { index, label ->
-            val isSelected = wizard.band == index
-            Box(
-                modifier = Modifier
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isSelected) colors.accentSoft else colors.surfaceMuted)
-                    .border(
-                        width = 1.dp,
-                        color = if (isSelected) colors.accent else colors.divider,
-                        shape = RoundedCornerShape(12.dp),
+    if (wizard.mode == "MANUAL") {
+        Text(text = "热点名称", color = colors.textSecondary, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        WizardTextField(
+            value = wizard.ssid,
+            onValueChange = callbacks.onSsidChange,
+            placeholder = "CarPlay-Geely",
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(text = "热点密码（8–63 位）", color = colors.textSecondary, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        WizardTextField(
+            value = wizard.password,
+            onValueChange = callbacks.onPasswordChange,
+            placeholder = "carplay1234",
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(text = "频段", color = colors.textSecondary, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("自动", "2.4 GHz", "5 GHz").forEachIndexed { index, label ->
+                val isSelected = wizard.band == index
+                Box(
+                    modifier = Modifier
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSelected) colors.accentSoft else colors.surfaceMuted)
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) colors.accent else colors.divider,
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                        .clickable { callbacks.onBandChange(index) }
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = if (isSelected) colors.accent else colors.textSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     )
-                    .clickable { callbacks.onBandChange(index) }
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    color = if (isSelected) colors.accent else colors.textSecondary,
-                    fontSize = 14.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                )
+                }
             }
         }
+    } else {
+        Text(
+            text = "车机将自建热点（LocalOnlyHotspot）：每次连接由系统重新创建，名称与密码由系统分配，无需填写。",
+            color = colors.textTertiary,
+            fontSize = 13.sp,
+        )
     }
     if (wizard.mode == "MANUAL") {
         Spacer(Modifier.height(12.dp))
@@ -354,7 +362,7 @@ private fun StepConfirmHotspot(
     Spacer(Modifier.height(12.dp))
     Text(
         text = wizard.note.ifBlank {
-            "车机将自建热点（LocalOnlyHotspot）：实际名称/密码以系统启动后的热点为准；无线 CarPlay 期间 iPhone 会自动加入该热点。"
+            "车机将自建热点（LocalOnlyHotspot）：每次连接由系统重新创建；实际名称/密码以系统启动后的热点为准，无线 CarPlay 期间 iPhone 会自动加入该热点。"
         },
         color = colors.textTertiary,
         fontSize = 12.sp,

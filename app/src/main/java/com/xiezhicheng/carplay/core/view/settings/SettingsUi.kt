@@ -35,6 +35,7 @@ data class SettingsUiState(
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val autoNight: Boolean = false,
     val form: SettingsForm = SettingsForm(),
+    val originalForm: SettingsForm? = null,
     val dirty: Boolean = false,
     val history: List<ConnectionHistoryEntry> = emptyList(),
     val probedAp: ApInterfaceInfo? = null,
@@ -82,11 +83,15 @@ internal fun SettingInfo.toSummary(): SettingsSummary = SettingsSummary(
         if (bluetoothDeviceInfo.deviceName.isNotBlank()) add(bluetoothDeviceInfo.deviceName)
         if (bluetoothDeviceInfo.macAddress.isNotBlank()) add(bluetoothDeviceInfo.macAddress)
     }.joinToString(" · ").ifBlank { "未记录" },
-    hotspotLine = buildList {
-        add(if (carPlayEngine.hotspotMode == CarPlayHotspotMode.MANUAL) "复用本机热点" else "自建热点")
-        if (carPlayEngine.hotspotSsid.isNotBlank()) add(carPlayEngine.hotspotSsid)
-        add(hotspotBandLabel(carPlayEngine.hotspotBand))
-    }.joinToString(" · "),
+    hotspotLine = if (carPlayEngine.hotspotMode == CarPlayHotspotMode.MANUAL) {
+        buildList {
+            add("复用本机热点")
+            if (carPlayEngine.hotspotSsid.isNotBlank()) add(carPlayEngine.hotspotSsid)
+            add(hotspotBandLabel(carPlayEngine.hotspotBand))
+        }.joinToString(" · ")
+    } else {
+        "自建热点 · 每次重新创建"
+    },
     transportLine = if (carPlayEngine.transport == CarPlayTransportMode.WIRED) "USB 有线" else "无线 CarPlay",
 )
 

@@ -7,6 +7,8 @@ import com.xiezhicheng.carplay.core.data.store.SettingsRepository
 import com.xiezhicheng.carplay.core.data.system.AppCarPlayHotspot
 import com.xiezhicheng.carplay.core.data.system.AppHotspotProbe
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotBand
+import com.xiezhicheng.carplay.core.model.CarPlayHotspotMode
+import com.xiezhicheng.carplay.core.model.CarPlayHotspotSecurity
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import com.xiezhicheng.carplay.core.model.SettingInfo
 import com.xiezhicheng.carplay.core.model.ThemeMode
@@ -61,6 +63,7 @@ class SettingsViewModel(
                 themeMode = themeOverride ?: s.themeMode,
                 autoNight = s.autoNight,
                 form = s.form,
+                originalForm = if (s.loaded) s.original else null,
                 dirty = s.loaded && s.form != s.original,
                 history = s.history,
                 probedAp = s.probedAp,
@@ -166,46 +169,55 @@ class SettingsViewModel(
                 if (number == null || number !in 0..0xFFFF) return "$label 应为 0–65535 的整数"
             }
         }
-        val ssid = form.hotspotSsid.trim()
-        if (ssid.isNotEmpty() && ssid.length > 32) return "热点名称最长 32 个字符"
-        val password = form.hotspotPassword
-        if (password.isNotEmpty() && password.length !in 8..63) return "热点密码应为 8–63 位（留空使用默认密码）"
-        val channelText = form.hotspotChannel.trim()
-        val channel = channelText.toIntOrNull() ?: 0
-        if (channelText.isNotEmpty() && channel !in 0..165) return "信道应为 0–165（0 表示自动）"
-        if (channel != 0) {
-            when (form.hotspotBand) {
-                CarPlayHotspotBand.GHZ_2_4 -> if (channel !in 1..13) return "2.4 GHz 信道应为 1–13（0 表示自动）"
-                CarPlayHotspotBand.GHZ_5 -> if (channel !in 36..165) return "5 GHz 信道应为 36–165（0 表示自动）"
-                CarPlayHotspotBand.AUTO -> Unit
+        // 自建热点由系统每次重新创建，不保存/不校验热点信息。
+        if (form.hotspotMode == CarPlayHotspotMode.MANUAL) {
+            val ssid = form.hotspotSsid.trim()
+            if (ssid.isNotEmpty() && ssid.length > 32) return "热点名称最长 32 个字符"
+            val password = form.hotspotPassword
+            if (form.hotspotSecurity != CarPlayHotspotSecurity.OPEN && password.length !in 8..63) {
+                return "热点密码应为 8–63 位（开放热点请选择「开放」）"
+            }
+            val channelText = form.hotspotChannel.trim()
+            val channel = channelText.toIntOrNull() ?: 0
+            if (channelText.isNotEmpty() && channel !in 0..165) return "信道应为 0–165（0 表示自动）"
+            if (channel != 0) {
+                when (form.hotspotBand) {
+                    CarPlayHotspotBand.GHZ_2_4 -> if (channel !in 1..13) return "2.4 GHz 信道应为 1–13（0 表示自动）"
+                    CarPlayHotspotBand.GHZ_5 -> if (channel !in 36..165) return "5 GHz 信道应为 36–165（0 表示自动）"
+                    CarPlayHotspotBand.AUTO -> Unit
+                }
             }
         }
         return null
     }
 
-    private fun SettingInfo.applyForm(form: SettingsForm): SettingInfo = copy(
-        bluetoothDeviceInfo = bluetoothDeviceInfo.copy(
-            deviceName = form.deviceName.trim(),
-            macAddress = form.bluetoothMac.trim().uppercase(),
-        ),
-        usbDeviceInfo = UsbDeviceInfo(
-            vendorId = form.usbVendorId.trim().toIntOrNull() ?: 0,
-            productId = form.usbProductId.trim().toIntOrNull() ?: 0,
-            deviceName = form.usbDeviceName.trim(),
-            serial = form.usbSerial.trim(),
-        ),
-        carPlayEngine = carPlayEngine.copy(
-            transport = form.transport,
-            hotspotMode = form.hotspotMode,
-            hotspotSsid = form.hotspotSsid.trim(),
-            hotspotPassword = form.hotspotPassword,
-            hotspotBand = form.hotspotBand,
-            hotspotChannel = form.hotspotChannel.trim().toIntOrNull() ?: 0,
-            hotspotSecurity = form.hotspotSecurity,
-            hotspotInterfaceName = form.hotspotInterfaceName.trim(),
-            hotspotInterfaceCode = form.hotspotInterfaceCode.trim(),
-        ),
-    )
+    private fun SettingInfo.applyForm(form: SettingsForm): SettingInfo {
+        // 自建热点不保存热点信息（下次连接重新创建）；复用/手填保存用户填写的 SSID 与密码。
+        val reuse = form.hotspotMode == CarPlayHotspotMode.MANUAL
+        return copy(
+            bluetoothDeviceInfo = bluetoothDeviceInfo.copy(
+                deviceName = form.deviceName.trim(),
+                macAddress = form.bluetoothMac.trim().uppercase(),
+            ),
+            usbDeviceInfo = UsbDeviceInfo(
+                vendorId = form.usbVendorId.trim().toIntOrNull() ?: 0,
+                productId = form.usbProductId.trim().toIntOrNull() ?: 0,
+                deviceName = form.usbDeviceName.trim(),
+                serial = form.usbSerial.trim(),
+            ),
+            carPlayEngine = carPlayEngine.copy(
+                transport = form.transport,
+                hotspotMode = form.hotspotMode,
+                hotspotSsid = if (reuse) form.hotspotSsid.trim() else "",
+                hotspotPassword = if (reuse && form.hotspotSecurity != CarPlayHotspotSecurity.OPEN) form.hotspotPassword else "",
+                hotspotBand = if (reuse) form.hotspotBand else CarPlayHotspotBand.AUTO,
+                hotspotChannel = if (reuse) form.hotspotChannel.trim().toIntOrNull() ?: 0 else 0,
+                hotspotSecurity = if (reuse) form.hotspotSecurity else CarPlayHotspotSecurity.WPA2,
+                hotspotInterfaceName = if (reuse) form.hotspotInterfaceName.trim() else "",
+                hotspotInterfaceCode = if (reuse) form.hotspotInterfaceCode.trim() else "",
+            ),
+        )
+    }
 
     companion object {
         private val MAC_REGEX = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")

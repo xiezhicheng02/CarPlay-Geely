@@ -346,99 +346,112 @@ private fun DeviceHotspotCard(form: SettingsForm, callbacks: SettingsCallbacks) 
                 )
             },
         )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FormField(
-                label = "热点名称",
-                value = form.hotspotSsid,
-                placeholder = "留空使用默认 CarPlay-Geely",
-                modifier = Modifier.weight(1f),
-                onValueChange = { callbacks.onFormChange(form.copy(hotspotSsid = it)) },
-            )
-            FormField(
-                label = "热点密码（8–63 位）",
-                value = form.hotspotPassword,
-                placeholder = "留空使用默认 carplay1234",
-                modifier = Modifier.weight(1f),
-                onValueChange = { callbacks.onFormChange(form.copy(hotspotPassword = it)) },
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        FieldLabel("频段")
-        Spacer(Modifier.height(6.dp))
-        ChipRow(
-            options = listOf(
-                "自动" to (form.hotspotBand == CarPlayHotspotBand.AUTO),
-                "2.4 GHz" to (form.hotspotBand == CarPlayHotspotBand.GHZ_2_4),
-                "5 GHz" to (form.hotspotBand == CarPlayHotspotBand.GHZ_5),
-            ),
-            onSelect = { index ->
-                callbacks.onFormChange(
-                    form.copy(
-                        hotspotBand = when (index) {
-                            1 -> CarPlayHotspotBand.GHZ_2_4
-                            2 -> CarPlayHotspotBand.GHZ_5
-                            else -> CarPlayHotspotBand.AUTO
-                        },
-                    ),
+        if (form.hotspotMode == CarPlayHotspotMode.MANUAL) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FormField(
+                    label = "热点名称",
+                    value = form.hotspotSsid,
+                    placeholder = "留空使用默认 CarPlay-Geely",
+                    modifier = Modifier.weight(1f),
+                    onValueChange = { callbacks.onFormChange(form.copy(hotspotSsid = it)) },
                 )
-            },
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FormField(
-                label = "信道（0 = 自动）",
-                value = form.hotspotChannel,
-                placeholder = "0",
-                numeric = true,
-                modifier = Modifier.weight(1f),
-                onValueChange = { callbacks.onFormChange(form.copy(hotspotChannel = it)) },
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                FieldLabel("安全类型")
-                Spacer(Modifier.height(6.dp))
-                ChipRow(
-                    options = listOf(
-                        "WPA2" to (form.hotspotSecurity == CarPlayHotspotSecurity.WPA2),
-                        "WPA3" to (form.hotspotSecurity == CarPlayHotspotSecurity.WPA3),
-                        "WPA2/WPA3" to (form.hotspotSecurity == CarPlayHotspotSecurity.WPA3_TRANSITION),
-                        "开放" to (form.hotspotSecurity == CarPlayHotspotSecurity.OPEN),
-                    ),
-                    onSelect = { index ->
-                        callbacks.onFormChange(
-                            form.copy(
-                                hotspotSecurity = when (index) {
-                                    1 -> CarPlayHotspotSecurity.WPA3
-                                    2 -> CarPlayHotspotSecurity.WPA3_TRANSITION
-                                    3 -> CarPlayHotspotSecurity.OPEN
-                                    else -> CarPlayHotspotSecurity.WPA2
-                                },
-                            ),
-                        )
-                    },
+                FormField(
+                    label = "热点密码（8–63 位）",
+                    value = form.hotspotPassword,
+                    placeholder = "留空使用默认 carplay1234",
+                    modifier = Modifier.weight(1f),
+                    onValueChange = { callbacks.onFormChange(form.copy(hotspotPassword = it)) },
                 )
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FormField(
-                label = "AP 网卡名称（复用本机热点时填写）",
-                value = form.hotspotInterfaceName,
-                placeholder = "如 ap0，可留空自动探测",
-                modifier = Modifier.weight(1f),
-                onValueChange = { callbacks.onFormChange(form.copy(hotspotInterfaceName = it)) },
+            Spacer(Modifier.height(12.dp))
+            FieldLabel("频段")
+            Spacer(Modifier.height(6.dp))
+            ChipRow(
+                options = listOf(
+                    "自动" to (form.hotspotBand == CarPlayHotspotBand.AUTO),
+                    "2.4 GHz" to (form.hotspotBand == CarPlayHotspotBand.GHZ_2_4),
+                    "5 GHz" to (form.hotspotBand == CarPlayHotspotBand.GHZ_5),
+                ),
+                onSelect = { index ->
+                    callbacks.onFormChange(
+                        form.copy(
+                            hotspotBand = when (index) {
+                                1 -> CarPlayHotspotBand.GHZ_2_4
+                                2 -> CarPlayHotspotBand.GHZ_5
+                                else -> CarPlayHotspotBand.AUTO
+                            },
+                        ),
+                    )
+                },
             )
-            FormField(
-                label = "AP 网卡编码（选填）",
-                value = form.hotspotInterfaceCode,
-                placeholder = "选填",
-                modifier = Modifier.weight(1f),
-                onValueChange = { callbacks.onFormChange(form.copy(hotspotInterfaceCode = it)) },
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FormField(
+                    label = "信道（0 = 自动）",
+                    value = form.hotspotChannel,
+                    placeholder = "0",
+                    numeric = true,
+                    modifier = Modifier.weight(1f),
+                    onValueChange = { callbacks.onFormChange(form.copy(hotspotChannel = it)) },
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    FieldLabel("安全类型")
+                    Spacer(Modifier.height(6.dp))
+                    ChipRow(
+                        options = listOf(
+                            "WPA2" to (form.hotspotSecurity == CarPlayHotspotSecurity.WPA2),
+                            "WPA3" to (form.hotspotSecurity == CarPlayHotspotSecurity.WPA3),
+                            "WPA2/WPA3" to (form.hotspotSecurity == CarPlayHotspotSecurity.WPA3_TRANSITION),
+                            "开放" to (form.hotspotSecurity == CarPlayHotspotSecurity.OPEN),
+                        ),
+                        onSelect = { index ->
+                            callbacks.onFormChange(
+                                form.copy(
+                                    hotspotSecurity = when (index) {
+                                        1 -> CarPlayHotspotSecurity.WPA3
+                                        2 -> CarPlayHotspotSecurity.WPA3_TRANSITION
+                                        3 -> CarPlayHotspotSecurity.OPEN
+                                        else -> CarPlayHotspotSecurity.WPA2
+                                    },
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FormField(
+                    label = "AP 网卡名称（复用本机热点时填写）",
+                    value = form.hotspotInterfaceName,
+                    placeholder = "如 ap0，可留空自动探测",
+                    modifier = Modifier.weight(1f),
+                    onValueChange = { callbacks.onFormChange(form.copy(hotspotInterfaceName = it)) },
+                )
+                FormField(
+                    label = "AP 网卡编码（选填）",
+                    value = form.hotspotInterfaceCode,
+                    placeholder = "选填",
+                    modifier = Modifier.weight(1f),
+                    onValueChange = { callbacks.onFormChange(form.copy(hotspotInterfaceCode = it)) },
+                )
+            }
+        } else {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "自建热点由系统在每次连接时重新创建，名称/密码/频段/信道由系统分配，无需填写，也不会保存；实际名称与密码以系统启动后的热点为准。",
+                color = colors.textTertiary,
+                fontSize = 12.sp,
             )
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "自建热点模式下，实际名称/密码以系统启动后的热点为准，成功连接后会自动回写；复用本机热点模式需填写热点名称（用于匹配）与 AP 网卡。",
+            text = if (form.hotspotMode == CarPlayHotspotMode.MANUAL) {
+                "复用本机热点：请填写当前热点的名称与密码（首次成功后会被记住，下次自动沿用）；AP 网卡可留空自动探测。"
+            } else {
+                "自建热点：每次连接都会重新创建，热点信息不保存；无线 CarPlay 期间 iPhone 会自动加入系统热点。"
+            },
             color = colors.textTertiary,
             fontSize = 12.sp,
         )
@@ -461,16 +474,29 @@ private fun CurrentHotspotCard(state: SettingsUiState, callbacks: SettingsCallba
         InfoRow("探测到的 AP 网卡", probed?.name ?: "未探测到 AP 网卡")
         InfoRow("探测 IP 地址", probed?.hostAddress ?: "—")
         InfoRow("探测 MAC 地址", probed?.hardwareAddress ?: "—")
+        val saved = state.originalForm
+        val savedMode = saved?.hotspotMode
+        val savedSsid = saved?.hotspotSsid.orEmpty()
+        val savedBand = saved?.hotspotBand ?: CarPlayHotspotBand.AUTO
         InfoRow(
             "当前热点模式",
-            if (state.form.hotspotMode == CarPlayHotspotMode.MANUAL) "复用本机热点" else "自建热点（LocalOnlyHotspot）",
+            when (savedMode) {
+                CarPlayHotspotMode.MANUAL -> "复用本机热点 / 用户手填"
+                CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT -> "自建热点（LocalOnlyHotspot）"
+                null -> "—"
+                else -> "—"
+            },
         )
         InfoRow(
             "已保存热点",
-            listOf(
-                state.form.hotspotSsid.ifBlank { "CarPlay-Geely（默认）" },
-                hotspotBandLabel(state.form.hotspotBand),
-            ).joinToString(" · "),
+            if (savedMode == CarPlayHotspotMode.MANUAL) {
+                listOf(
+                    savedSsid.ifBlank { "CarPlay-Geely（默认）" },
+                    hotspotBandLabel(savedBand),
+                ).joinToString(" · ")
+            } else {
+                "自建热点 · 每次重新创建"
+            },
         )
         InfoRow(
             "本次实际热点",
