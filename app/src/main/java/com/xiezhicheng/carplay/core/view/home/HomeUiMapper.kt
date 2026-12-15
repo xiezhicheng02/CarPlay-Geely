@@ -343,6 +343,26 @@ object HomeUiMapper {
             )
         }
 
+        // CarPlay 已连接但 iPhone 还没开始播放（CarPlay 会话空闲、无标题）：
+        // 显示一张可点的「iPhone 音乐」卡；点播放键经 CarPlay 会话发 iAP2 MediaRemote PLAY，
+        // 让 iPhone 开始播放，播放后标题/封面/进度由会话元数据自动填充。
+        if (connected) {
+            return MusicUi(
+                hasMedia = true,
+                title = "iPhone 音乐",
+                artist = "点按播放开始播放",
+                isPlaying = false,
+                positionMs = -1L,
+                durationMs = -1L,
+                volumePercent = bluetoothMedia.volumePercent,
+                canPlayPause = true,
+                canSkipNext = true,
+                canSkipPrevious = true,
+                canSeek = false,
+                mediaAccessGranted = true,
+            )
+        }
+
         return MusicUi(hasMedia = false, mediaAccessGranted = mediaAccessGranted)
     }
 }

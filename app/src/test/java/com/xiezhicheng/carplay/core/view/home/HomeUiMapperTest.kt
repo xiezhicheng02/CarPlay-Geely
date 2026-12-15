@@ -16,6 +16,7 @@ import com.xiezhicheng.carplay.core.model.ThemeMode
 import com.xiezhicheng.carplay.core.model.VehicleState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import java.time.Instant
 import java.time.ZoneId
@@ -342,5 +343,51 @@ class HomeUiMapperTest {
 
         assertTrue(state.music.hasMedia)
         assertTrue(state.music.lyrics.isEmpty())
+    }
+
+    @Test
+    fun `connected carplay with idle iphone shows playable iphone music card`() {
+        val carSystem = CarSystemInfo(
+            carPlayInfo = CarPlayInfo(
+                isConnection = true,
+                carPlayPhoneInfo = CarPlayPhoneInfo(connectionType = CarPlayConnectionType.WIRELESS_BT_WIFI),
+                connectedAtMs = now - 5_000L,
+            ),
+            bluetoothMediaInfo = BluetoothMediaInfo(
+                playState = BluetoothPlayState.STOPPED,
+                volumePercent = 62,
+                fromCarPlay = true,
+            ),
+        )
+
+        val state = HomeUiMapper.map(
+            carSystem = carSystem,
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+
+        assertTrue(state.music.hasMedia)
+        assertEquals("iPhone 音乐", state.music.title)
+        assertEquals("点按播放开始播放", state.music.artist)
+        assertTrue(state.music.canPlayPause)
+        assertTrue(state.music.canSkipNext)
+        assertTrue(state.music.canSkipPrevious)
+        assertTrue(state.music.lyrics.isEmpty())
+        assertNull(state.music.artwork)
+        assertEquals(62, state.music.volumePercent)
+    }
+
+    @Test
+    fun `disconnected carplay with empty media shows empty card`() {
+        val state = HomeUiMapper.map(
+            carSystem = CarSystemInfo(),
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+
+        assertFalse(state.music.hasMedia)
+        assertEquals("暂无媒体", state.music.title)
     }
 }

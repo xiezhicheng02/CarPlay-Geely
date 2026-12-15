@@ -366,6 +366,7 @@ class AndroidSystemSource(
             }
             return
         }
+        Log.i(TAG, "bindMediaController: package=${controller.packageName} state=${playStateOf(controller)}")
         // 切换会话时先清掉上一会话的元数据，避免新会话（例如 iPhone 暂无歌曲）沿用旧歌名/封面。
         carSystemMutableFlow.update { old ->
             old.copy(
@@ -408,19 +409,36 @@ class AndroidSystemSource(
         }
         val metadata = runCatching { controller.metadata }.getOrNull()
         val playState = playStateOf(controller)
+        val ownPackage = controller.packageName == app.packageName
 
-        // 会话存在但没有元数据（导航语音 / 提示音 / 来电铃声）：保留上一首的标题，只更新播放状态，
+        // 会话存在但没有元数据（iPhone 空闲 / 导航语音 / 提示音 / 来电铃声）：保留上一首的标题，只更新播放状态，
         // 避免界面闪一下 “--”。真正的停止由 onSessionDestroyed + A2DP 断开负责清空。
+        // 对引擎的 CarPlay 会话要保留“来自 CarPlay”的标记和可控制性：iPhone 还没播放音乐时，
+        // 首页音乐卡仍需显示可点的播放键，点按后经 iAP2 MediaRemote 让 iPhone 开始播放。
         if (metadata == null) {
+            val actions = runCatching { controller.playbackState?.actions }.getOrNull() ?: 0L
+            val controlsAvailable = ownPackage && actions != 0L
             carSystemMutableFlow.update { old ->
+                val merged = mergeMediaMetadata(
+                    previous = old.bluetoothMediaInfo,
+                    title = "",
+                    artist = "",
+                    album = "",
+                    playState = playState
+                )
                 old.copy(
-                    bluetoothMediaInfo = mergeMediaMetadata(
-                        previous = old.bluetoothMediaInfo,
-                        title = "",
-                        artist = "",
-                        album = "",
-                        playState = playState
-                    )
+                    bluetoothMediaInfo = if (ownPackage) {
+                        merged.copy(
+                            fromCarPlay = true,
+                            volumePercent = currentMediaVolumePercent(),
+                            canPlayPause = controlsAvailable,
+                            canSkipNext = controlsAvailable,
+                            canSkipPrevious = controlsAvailable,
+                            canSeek = false,
+                        )
+                    } else {
+                        merged.copy(fromCarPlay = false)
+                    }
                 )
             }
             return
@@ -446,7 +464,7 @@ class AndroidSystemSource(
         // 引擎的 CarPlay 会话把“上一首/下一首”映射成 Media3 的 SEEK_TO_NEXT/PREVIOUS 命令，
         // 旧版 MediaSession 动作位里不一定带 SKIP_TO_NEXT/SKIP_TO_PREVIOUS；只要会话声明了
         // 可用控制（actions 非 0），就按可播放/可切歌处理，避免首页按钮被误判为禁用。
-        val ownCarPlaySession = controller.packageName == app.packageName
+        val ownCarPlaySession = ownPackage
         val controlsAvailable = actions != 0L
         val canPlayPause = if (ownCarPlaySession) {
             controlsAvailable
@@ -643,30 +661,49 @@ class AndroidSystemSource(
     // 媒体控制（作用于当前绑定的 MediaController）
     // ---------------------------------------------------------------------
 
-    /** 播放/暂停切换；无可用控制器时忽略 */
+    /**
+     * 需要时重新拉取活跃会话：CarPlay 会话刚变为 active、或监听回调漏掉时，
+     * 按钮已可点但还没绑定 controller，点击前兜底重试一次。
+     */
+    private fun ensureMediaController(): MediaController? {
+        mediaController?.let { return it }
+        refreshMediaSessions()
+        return mediaController
+    }
+
+    /** 播放/暂停切换；无可用控制器时先刷新再忽略 */
     fun togglePlayPause() {
-        val controller = mediaController ?: return
-        val playing = runCatching { controller.playbackState?.state }.getOrNull() == PlaybackState.STATE_PLAYING
+        val controller = ensureMediaController() ?: run {
+            Log.w(TAG, "togglePlayPause: 没有可用的媒体会话")
+            return
+        }
+        val state = runCatching { controller.playbackState?.state }.getOrNull()
+        val playing = state == PlaybackState.STATE_PLAYING ||
+            state == PlaybackState.STATE_BUFFERING ||
+            state == PlaybackState.STATE_CONNECTING
+        Log.i(TAG, "togglePlayPause: package=${controller.packageName} state=$state playing=$playing")
         runCatching {
             if (playing) controller.transportControls.pause() else controller.transportControls.play()
         }.onFailure { Log.w(TAG, "togglePlayPause failed", it) }
     }
 
     fun skipNext() {
-        val controller = mediaController ?: return
+        val controller = ensureMediaController() ?: return
+        Log.i(TAG, "skipNext: package=${controller.packageName}")
         runCatching { controller.transportControls.skipToNext() }
             .onFailure { Log.w(TAG, "skipNext failed", it) }
     }
 
     fun skipPrevious() {
-        val controller = mediaController ?: return
+        val controller = ensureMediaController() ?: return
+        Log.i(TAG, "skipPrevious: package=${controller.packageName}")
         runCatching { controller.transportControls.skipToPrevious() }
             .onFailure { Log.w(TAG, "skipPrevious failed", it) }
     }
 
     fun seekTo(positionMs: Long) {
         if (positionMs < 0L) return
-        val controller = mediaController ?: return
+        val controller = ensureMediaController() ?: return
         runCatching { controller.transportControls.seekTo(positionMs) }
             .onFailure { Log.w(TAG, "seekTo failed", it) }
     }

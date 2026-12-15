@@ -308,8 +308,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 要点：
 
-- 媒体会话选择顺序：**本 App 的 CarPlay 会话正在播放 → 外部正在播放 → 本 App 的 CarPlay 会话 → 当前会话（仍在列表里，避免多 App 切换时跳）→ 外部暂停 → 有元数据的外部会话 → 清空**。本 App 包名的会话就是引擎的 `CarPlayMediaSessionService`（iPhone 正在播放）；连接 CarPlay 时优先绑定它，iPhone 未播放时仍显示「暂无媒体」，不再回退到演示歌曲。播放状态映射为 `BluetoothPlayState`（`PLAYING/BUFFERING/CONNECTING → PLAYING`，`PAUSED/STOPPED/NONE → PAUSED`，其余 `STOPPED`）。
-- **CarPlay 媒体控制**：首页播放/暂停、上一首/下一首、拖动进度都通过本 App 的 MediaSession transport 下发到引擎 `CarPlayRemotePlayer` → `CarPlayMediaSessionBridge` → iAP2 `PLAY/PAUSE/NEXT/PREVIOUS/SEEK`；手机播放状态/元数据/封面由引擎写回会话（`publish/publishArtwork`），App 只做绑定与展示，无需额外 iAP2 通道。
+- 媒体会话选择顺序：**本 App 的 CarPlay 会话正在播放 → 外部正在播放 → 本 App 的 CarPlay 会话 → 当前会话（仍在列表里，避免多 App 切换时跳）→ 外部暂停 → 有元数据的外部会话 → 清空**。本 App 包名的会话就是引擎的 `CarPlayMediaSessionService`（iPhone 正在播放）；连接 CarPlay 时优先绑定它。iPhone 未播放音乐时会话没有标题：首页仍显示一张可点的「iPhone 音乐 / 点按播放开始播放」卡（播放/上一首/下一首/音量可用），点播放键即可让 iPhone 开始播放；未连接 CarPlay 且无外部媒体时才显示「暂无媒体」，不再回退到演示歌曲。播放状态映射为 `BluetoothPlayState`（`PLAYING/BUFFERING/CONNECTING → PLAYING`，`PAUSED/STOPPED/NONE → PAUSED`，其余 `STOPPED`）。
+- **CarPlay 媒体控制**：首页播放/暂停、上一首/下一首、拖动进度都通过本 App 的 MediaSession transport 下发到引擎 `CarPlayRemotePlayer` → `CarPlayMediaSessionBridge` → iAP2 `PLAY/PAUSE/NEXT/PREVIOUS/SEEK`；手机播放状态/元数据/封面由引擎写回会话（`publish/publishArtwork`），App 只做绑定与展示，无需额外 iAP2 通道。点按前若尚未绑定会话会先 `refreshMediaSessions()` 再重试一次；`togglePlayPause/skip/prev` 会在 logcat 打印目标包名与状态（`togglePlayPause: package=… state=…`）。CarPlay 连接期间若车机另有第三方播放器正在播放，仍优先展示该播放器（避免抢占正在播放的音频），此时需先暂停它或在其上点暂停。
 - **空元数据防抖**：导航语音、提示音、来电铃声会临时创建“有播放状态、没有标题/歌手”的会话；当新 metadata 的标题与歌手都为空（或 metadata 为 null）时，保留上一首的标题/歌手/专辑，只更新播放状态，避免界面闪 “--”。部分字段为空时也保留该字段旧值；真正的停止由 `onSessionDestroyed` + A2DP 断开负责清空。
 - 读歌名需要**通知使用权**：`Settings.Secure("enabled_notification_listeners")` 含本 App 服务，或系统签名 `MEDIA_CONTENT_CONTROL`；未授权时会降级为 A2DP 播放状态，并只打一次日志，不 crash。授权入口：`AndroidSystemSource.openMediaSessionAccessSettings()`（跳系统“通知使用权”页）。
 - 建立 CarPlay 会话后，媒体元数据来自引擎写回的本 App MediaSession（`CarPlayMediaSessionService`，`fromCarPlay=true`）；普通蓝牙音乐（A2DP）/车机其它 App 只有在没有 CarPlay 会话时才占用音乐卡。
