@@ -60,6 +60,7 @@ class CarPlayProtocolSource(
     private var connectJob: Job? = null
     private var currentLockdown: LockdownPairRecord? = null
     private var lastTransportWireless: Boolean = false
+    private var appHotspot: AppCarPlayHotspot? = null
 
     private val sessionListener = object : AirPlaySessionListener {
         override fun onSessionActive(session: AirPlaySession) {
@@ -114,7 +115,44 @@ class CarPlayProtocolSource(
                 runCatching { withContext(Dispatchers.IO) { settings.saveCarPlayIdentity(identitySettings) } }
                     .onFailure { Log.w(TAG, "persist identity failed", it) }
             }
-            val launchConfig = CarPlayConfigMapper.map(context, info.copy(carPlayIdentity = identitySettings), identity)
+            val engine = info.carPlayEngine
+            val appHotspotCredentials = if (
+                engine.transport == com.xiezhicheng.carplay.core.model.CarPlayTransportMode.WIRELESS &&
+                engine.hotspotMode == com.xiezhicheng.carplay.core.model.CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT
+            ) {
+                val hotspot = AppCarPlayHotspot(context)
+                appHotspot = hotspot
+                runCatching { withContext(Dispatchers.IO) { hotspot.start() } }
+                    .getOrElse { error ->
+                        Log.e(TAG, "start app hotspot failed", error)
+                        hotspot.stop()
+                        appHotspot = null
+                        _status.value = CarPlayRunStatus(
+                            message = "启动车载热点失败：${error.message ?: error.javaClass.simpleName}",
+                            error = true,
+                        )
+                        return@launch
+                    }
+            } else {
+                null
+            }
+            val launchConfig = runCatching {
+                CarPlayConfigMapper.map(
+                    context,
+                    info.copy(carPlayIdentity = identitySettings),
+                    identity,
+                    appHotspotCredentials,
+                )
+            }.getOrElse { error ->
+                Log.e(TAG, "map carplay config failed", error)
+                appHotspot?.stop()
+                appHotspot = null
+                _status.value = CarPlayRunStatus(
+                    message = "CarPlay 配置错误：${error.message ?: error.javaClass.simpleName}",
+                    error = true,
+                )
+                return@launch
+            }
             val pairings = PairingStore(onSave = { identifier, key ->
                 scope.launch {
                     runCatching { settings.saveCarPlayPairing(identifier, CarPlayConfigMapper.encode(key)) }
@@ -164,6 +202,8 @@ class CarPlayProtocolSource(
                 created.start()
             }.onFailure { error ->
                 Log.e(TAG, "start controller failed", error)
+                appHotspot?.stop()
+                appHotspot = null
                 _status.value = CarPlayRunStatus(message = "CarPlay 启动失败：${error.message ?: error.javaClass.simpleName}", error = true)
             }
         }
@@ -173,6 +213,8 @@ class CarPlayProtocolSource(
     fun disconnect() {
         connectJob?.cancel()
         connectJob = null
+        appHotspot?.stop()
+        appHotspot = null
         val current = controller
         controller = null
         if (current != null) {

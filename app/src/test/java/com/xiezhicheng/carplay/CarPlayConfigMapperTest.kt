@@ -7,6 +7,7 @@ import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.MfiTarget
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.transport.LockdownPairRecord
+import com.xiezhicheng.carplay.core.data.system.AppHotspotCredentials
 import com.xiezhicheng.carplay.core.data.system.CarPlayConfigMapper
 import com.xiezhicheng.carplay.core.model.CarPlayEngineSettings
 import com.xiezhicheng.carplay.core.model.CarPlayHotspotBand
@@ -64,6 +65,31 @@ class CarPlayConfigMapperTest {
         assertEquals(1920, airPlay.main.heightPixels)
         assertEquals(60, airPlay.main.fps)
         assertTrue(airPlay.wirelessAudio)
+    }
+
+    @Test
+    fun appOwnedLocalHotspotIsAttachedInManualMode() {
+        val launch = CarPlayConfigMapper.build(
+            settings(), 1080, 1920, hasPermission = false,
+            offlineCertificateUri = "content://x/certificate.p7b",
+            offlinePrivateKeyUri = "content://x/identity.pk8",
+            appHotspot = AppHotspotCredentials(
+                ssid = "CarPlay-1234",
+                passphrase = "abcdefgh",
+                band = ManualHotspotBand.GHZ_2_4,
+                channel = 6,
+                security = ManualHotspotSecurity.WPA2,
+            ),
+        )
+        val runtime = launch.runtimeConfig
+        assertEquals(CarPlayTransport.WIRELESS, runtime.transport)
+        assertEquals(WirelessHotspotMode.MANUAL, runtime.wirelessHotspotMode)
+        assertEquals("CarPlay-1234", runtime.manualHotspotSsid)
+        assertEquals("abcdefgh", runtime.manualHotspotPassphrase)
+        assertEquals(ManualHotspotBand.GHZ_2_4, runtime.manualHotspotBand)
+        assertEquals(6, runtime.manualHotspotChannel)
+        assertEquals(ManualHotspotSecurity.WPA2, runtime.manualHotspotSecurity)
+        assertEquals("CarPlay-1234", runtime.identification.wireless!!.ssid)
     }
 
     @Test

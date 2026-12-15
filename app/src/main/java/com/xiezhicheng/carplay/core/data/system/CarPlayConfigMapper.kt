@@ -104,6 +104,7 @@ object CarPlayConfigMapper {
         context: Context,
         settings: SettingInfo,
         existingIdentity: AirPlayIdentity? = null,
+        appHotspot: AppHotspotCredentials? = null,
     ): CarPlayLaunchConfig {
         val (width, height) = displaySize(context)
         val offline = OfflineMfiIdentity.ensureInstalled(context)
@@ -115,6 +116,7 @@ object CarPlayConfigMapper {
             existingIdentity = existingIdentity,
             offlineCertificateUri = offline?.certificateUri.orEmpty(),
             offlinePrivateKeyUri = offline?.privateKeyUri.orEmpty(),
+            appHotspot = appHotspot,
         )
     }
 
@@ -127,6 +129,7 @@ object CarPlayConfigMapper {
         existingIdentity: AirPlayIdentity? = null,
         offlineCertificateUri: String = "",
         offlinePrivateKeyUri: String = "",
+        appHotspot: AppHotspotCredentials? = null,
     ): CarPlayLaunchConfig {
         val engine = settings.carPlayEngine
         val identity = existingIdentity
@@ -138,7 +141,7 @@ object CarPlayConfigMapper {
         val macBytes = macToBytes(hostMac)
         val wireless = engine.transport == CarPlayTransportMode.WIRELESS
         val locationEnabled = engine.locationReportingEnabled && hasPermission
-        val hotspot = resolveHotspot(engine, wireless)
+        val hotspot = resolveHotspot(engine, wireless, appHotspot)
         val localCertUri = localUri(engine.localMfiCertificateUri, offlineCertificateUri)
         val localKeyUri = localUri(engine.localMfiPrivateKeyUri, offlinePrivateKeyUri)
 
@@ -211,9 +214,24 @@ object CarPlayConfigMapper {
         val security: ManualHotspotSecurity,
     )
 
-    private fun resolveHotspot(engine: CarPlayEngineSettings, wireless: Boolean): Hotspot {
+    private fun resolveHotspot(
+        engine: CarPlayEngineSettings,
+        wireless: Boolean,
+        appHotspot: AppHotspotCredentials?,
+    ): Hotspot {
         if (!wireless) {
             return Hotspot(WirelessHotspotMode.WIFI_P2P, null, null, ManualHotspotBand.AUTO, 0, ManualHotspotSecurity.WPA2)
+        }
+        // app 自建 LocalOnlyHotspot：引擎以 MANUAL 模式附着到已运行热点，不创建热点。
+        if (engine.hotspotMode == CarPlayHotspotMode.LOCAL_ONLY_HOTSPOT && appHotspot != null) {
+            return Hotspot(
+                mode = WirelessHotspotMode.MANUAL,
+                ssid = appHotspot.ssid,
+                password = appHotspot.passphrase.takeIf { it.isNotEmpty() },
+                band = appHotspot.band,
+                channel = appHotspot.channel,
+                security = appHotspot.security,
+            )
         }
         val ssid = engine.hotspotSsid.trim().ifBlank { "CarPlay-Geely" }.takeIf { ' ' !in it }
         val passOk = engine.hotspotPassword.length in 8..63

@@ -33,7 +33,7 @@
 | 位置与天气 | ✅ 已完成 | Geocoder + Open-Meteo（需定位权限，失败显示 `--`） |
 | 设置页 | ⏳ 未开始 | 显示/声音/连接三组，随实车联调补齐 |
 | CarPlay 实时投屏 | ⏳ 未接入 | 计划 2026-12-14 起按下方路线图推进 |
-| 无线 CarPlay | 🟡 打通握手到「投屏中」（离线 MFi 身份 + 热点 + iAP2/AirPlay 配对），画面/音频/触控待接 | 见「CarPlay 接入（进行中）」 |
+| 无线 CarPlay | 🟡 打通握手到「投屏中」（离线 MFi 身份 + app 自建热点 + iAP2/AirPlay 配对），画面/音频/触控待接 | 见「CarPlay 接入（进行中）」 |
 | 车机仪表投送 / 方向盘按键 | ⏳ 未开始 | 复用 DiPlay 的实现，见路线图 P3–P6 |
 
 ### 已知限制
@@ -444,8 +444,8 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
   - 映射：`core/data/system/CarPlayConfigMapper.kt`（纯函数 `build(...)` 便于测试）把设置转换为 `CarPlayRuntimeConfig` + `AirPlayConfig` + `AirPlayIdentity`；非法/缺省值回退默认（hostMac、linkLocal、MANUAL 热点参数、MFi 选项等）。无线模式必须选 `LOCAL_FILES` + 离线身份；系统 `LOCAL` 目标不存在于当前引擎。
   - 兼容迁移：旧默认（WIRED/USB_CH341/WIFI_P2P）在首次启动时由 `SettingsRepository.migrateToOfflineWirelessIfNeeded()` 一次性迁移为 `WIRELESS/LOCAL_FILES/LOCAL_ONLY_HOTSPOT`（标记 `cp_offline_wireless_migrated`）。
 - **连接流程**：`CarPlayProtocolSource` 负责 `CarPlayController` 生命周期；`HomeActivity` 在无线连接前依次请求 `BLUETOOTH_CONNECT`/`BLUETOOTH_ADVERTISE`、`NEARBY_WIFI_DEVICES`、定位权限，扫描已配对 `PHONE_SMART` 设备（未配对时引导开启可发现并跳系统蓝牙设置），随后 `carSystem.connectCarPlay()`。
-- **引擎侧无线修复（`engine/.../LocalOnlyHotspotManager.kt`）**：MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`findInterface` fallback 排除 `dummy*`/primary 并轮询等 `ap0`；`awaitApInterface` 不再要求 bssid/hardwareAddress（MIUI 上二者为 null），IPv4 host 即可返回；`hotspotAddress()` 优先 IPv4。
-- **当前行为（已验证）**：手机 02:34 点「连接」→ 日志 `hotspot backend=LocalOnlyHotspot iface=ap0 host=192.168.110.103` → `airplay connection accepted from /192.168.110.96` → pair-setup/pair-verify → 首页显示「CarPlay • 投屏中」「断开连接」。**尚未做**：视频/音频/触控渲染（当前 `NoOpMediaSink`）、手机名/电量/会话统计等卡片数据、断开重连与失败提示细化。
+- **热点由 app 自建（engine 0 改动）**：`core/data/system/AppCarPlayHotspot.kt` 用 `WifiManager.startLocalOnlyHotspot` 启动系统热点并读回实际 SSID/密码/频段/信道/安全类型；随后 `CarPlayConfigMapper` 把引擎映射为 `WirelessHotspotMode.MANUAL`（`ManualHotspotManager` 只附着已运行热点，不创建热点），`engine` 模块保持与 upstream `4629dd1` 完全一致。MIUI 下 AP 接口为 `ap0`、`dummy0` 带 link-local 且先于 `ap0` 存在——`ManualHotspotManager.findLocalHotspotInterface()` 按 `ap*`/softap 优先并在 `isUsableInterface` 排除 `dummy*`/primary，IPv4 host 即返回。
+- **当前行为（已验证）**：手机 02:34 点「连接」→ 日志 `hotspot backend=LocalOnlyHotspot iface=ap0 host=192.168.110.103` → `airplay connection accepted from /192.168.110.96` → pair-setup/pair-verify → 首页显示「CarPlay • 投屏中」「断开连接」。改为 app 自建热点后（13:41）日志显示 `hotspot backend=Manual hotspot iface=ap0 host=192.168.110.103`、`airplay listener attached advertised=192.168.110.103 port=7000`、`Bonjour services started`；RFCOMM 连接要求 iPhone 当前已连上车机蓝牙（`directlyConnected=1`），iPhone 未连接蓝牙时日志为 `wireless RFCOMM attempt=1/1 ... failed`（`directlyConnected=0`）——需先在 iPhone 蓝牙里连上车机再点「连接」。**尚未做**：视频/音频/触控渲染（当前 `NoOpMediaSink`）、手机名/电量/会话统计等卡片数据、断开重连与失败提示细化。
 - **下一步（D1）**：把 `NoOpMediaSink` 换成可渲染的视频/音频 sink 并显示投屏画面；补会话/设备信息；再验 USB 有线与实车。
 
 ## 路线图：CarPlay 实时接入（2026-12-14 起）

@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
-import android.util.Log
 import androidx.annotation.RequiresApi
 import com.shilapi.xcertplay.transport.Iap2WirelessSecurity
 import java.io.IOException
@@ -367,44 +366,28 @@ class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManager {
         deadlineNanos: Long,
     ): ApInterface? {
         var matchedInterfaceName: String? = null
-        var linkLocalCandidate: ApInterface? = null
-        var lastDump = ""
-        var lastDumpName = ""
         while (true) {
             ensureStartActive(attempt)
-            val dump = describeInterfaces()
-            if (dump != lastDump) {
-                lastDump = dump
-                Log.i(TAG, "awaitApInterface candidates=$dump preStart=$preStartInterfaces bssid=${bssid?.toMacAddressString()}")
-            }
             val networkInterface = findInterface(bssid, preStartInterfaces)
-            if (networkInterface != null && networkInterface.name != lastDumpName) {
-                lastDumpName = networkInterface.name
-                Log.i(TAG, "awaitApInterface picked=${networkInterface.name} addr=${networkInterface.hotspotAddress()}")
-            }
             if (networkInterface != null) {
                 matchedInterfaceName = networkInterface.name
-                val hostAddress = networkInterface.hotspotAddress()
-                if (hostAddress != null) {
+                networkInterface.hotspotAddress()?.let { hostAddress ->
                     val interfaceBssid = networkInterface.hardwareAddress?.toMacAddressString()
                         ?: (hostAddress as? Inet6Address)?.toEui64MacAddress()
-                    val candidate = ApInterface(
+                    if (bssid == null && interfaceBssid == null) {
+                        return@let
+                    }
+                    return ApInterface(
                         name = networkInterface.name,
                         hostAddress = hostAddress,
                         bssid = interfaceBssid,
                     )
-                    // Prefer an IPv4 address: iOS resolves mDNS/link-local IPv6
-                    // inconsistently, so wait for DHCP to finish before settling.
-                    if (hostAddress is Inet4Address) {
-                        return candidate
-                    }
-                    linkLocalCandidate = candidate
                 }
             }
 
             val remainingNanos = deadlineNanos - System.nanoTime()
             if (remainingNanos <= 0) {
-                return linkLocalCandidate ?: matchedInterfaceName?.let {
+                return matchedInterfaceName?.let {
                     ApInterface(it, null, null)
                 }
             }
@@ -429,34 +412,21 @@ class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManager {
                 false
             }
         }
-        // Some vendor ROMs (MIUI) create a dummy0 that carries the configured BSSID but only
-        // a link-local address; the real AP interface (ap0/softap) holds the site-local IPv4
-        // lease. Prefer a newly appeared interface with an IPv4 address so iOS gets a
-        // reachable host for mDNS and iAP2.
-        // Prefer the real AP interface (ap*) with a site-local IPv4 address even if it was
-        // already up from a previous session; vendor dummy0/hotspot-placeholder interfaces
-        // only carry a link-local address.
-        candidates.firstOrNull { it.name.startsWith("ap") && it.hasSiteLocalAddress() }
-            ?.let { return it }
-        val newInterfaces = candidates.filter { it.name !in preStartInterfaces }
-        newInterfaces.firstOrNull { !it.name.startsWith("dummy") && it.hasSiteLocalAddress() }
-            ?.let { return it }
         if (bssid != null) {
-            candidates.firstOrNull {
-                if (it.name.startsWith("dummy")) return@firstOrNull false
+            return candidates.firstOrNull {
                 try {
                     it.hardwareAddress?.contentEquals(bssid) == true
                 } catch (_: SocketException) {
                     false
                 }
-            }?.let { return it }
+            }
         }
         candidates.firstOrNull { it.name !in preStartInterfaces && it.hotspotAddress() != null }
             ?.let { return it }
 
         val primaryInterface = connectivityManager?.activeNetwork
             ?.let { connectivityManager.getLinkProperties(it)?.interfaceName }
-        val nonPrimary = candidates.filter { it.name != primaryInterface && !it.name.startsWith("dummy") }
+        val nonPrimary = candidates.filter { it.name != primaryInterface }
         return nonPrimary.firstOrNull { it.hasPrivate192Address() }
             ?: nonPrimary.firstOrNull { it.hasSiteLocalAddress() }
             ?: nonPrimary.firstOrNull { it.hasLinkLocalAddress() }
@@ -478,19 +448,6 @@ class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManager {
             }
             .orEmpty()
 
-    private fun describeInterfaces(): String {
-        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "none"
-        return Collections.list(interfaces).joinToString("; ") { n ->
-            val addrs = try {
-                Collections.list(n.inetAddresses).joinToString(",") { it.hostAddress ?: "?" }
-            } catch (_: Exception) {
-                "?"
-            }
-            val up = try { n.isUp } catch (_: Exception) { false }
-            "${n.name}(up=$up,$addrs)"
-        }
-    }
-
     private fun NetworkInterface.hasPrivate192Address(): Boolean =
         Collections.list(inetAddresses).any {
             it is Inet4Address && it.address.size == 4 &&
@@ -506,25 +463,20 @@ class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManager {
 
     private fun NetworkInterface.hotspotAddress(): InetAddress? {
         var ipv4: InetAddress? = null
-        var linkLocal: InetAddress? = null
         for (address in Collections.list(inetAddresses)) {
-            if (address is Inet4Address && !address.isLoopbackAddress && ipv4 == null) {
-                ipv4 = address
-                continue
-            }
-            if (address is Inet6Address && address.isLinkLocalAddress && linkLocal == null) {
-                linkLocal = if (address.scopeId == index) {
-                    address
-                } else {
-                    try {
-                        Inet6Address.getByAddress(null, address.address, this)
-                    } catch (_: UnknownHostException) {
-                        null
-                    }
+            if (address is Inet6Address && address.isLinkLocalAddress) {
+                if (address.scopeId == index) return address
+                try {
+                    return Inet6Address.getByAddress(null, address.address, this)
+                } catch (_: UnknownHostException) {
+                    continue
                 }
             }
+            if (address is Inet4Address && !address.isLoopbackAddress && ipv4 == null) {
+                ipv4 = address
+            }
         }
-        return ipv4 ?: linkLocal
+        return ipv4
     }
 
     private fun ensureStartActive(attempt: StartAttempt) {
@@ -729,7 +681,6 @@ class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManager {
     )
 
     private companion object {
-        private const val TAG = "xcertplay-usb"
         const val MULTICAST_LOCK_TAG = "xcertplay-local-only-hotspot-mdns"
         const val NANOS_PER_MILLISECOND = 1_000_000L
         val INTERFACE_POLL_NANOS: Long = TimeUnit.MILLISECONDS.toNanos(100)
