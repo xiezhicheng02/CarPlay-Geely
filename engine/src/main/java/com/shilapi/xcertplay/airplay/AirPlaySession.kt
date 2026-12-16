@@ -38,6 +38,17 @@ interface AirPlaySessionListener {
 interface AirPlayMediaHandler {
     fun onScreen(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Int? = null
     fun onAudio(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Map<String, Any?>? = null
+    /** CarPlay's main buffered audio (type 103): the SETUP response, or null to decline it. */
+    fun onBufferedAudio(session: AirPlaySession, stream: Map<String, Any?>): Map<String, Any?>? = null
+    /**
+     * SETRATE, SETRATEANCHORTIME, GETANCHOR and FLUSHBUFFERED for the buffered stream: the
+     * response plist (the anchor), or null for an empty 200.
+     */
+    fun onBufferedAudioControl(
+        session: AirPlaySession,
+        method: String,
+        body: Map<String, Any?>,
+    ): Map<String, Any?>? = null
     fun onDataStream(session: AirPlaySession, stream: Map<String, Any?>): Map<String, Any?>? = null
     fun onFeedback(session: AirPlaySession): Map<String, Any?>? = null
     fun onTeardown(session: AirPlaySession, type: Int) {}
@@ -69,6 +80,7 @@ class AirPlaySession(
     internal val activeStreams = linkedSetOf<Int>()
 
     private val closed = AtomicBoolean(false)
+    internal val isClosed: Boolean get() = closed.get()
     private val notified = AtomicBoolean(false)
     private var eventServer: ServerSocket? = null
     private var eventSocket: Socket? = null
@@ -341,6 +353,19 @@ class AirPlaySession(
             "TEARDOWN" -> return handleTeardown(request)
         }
 
+        if (config.bufferedAudioOutputEnabled && request.method in BUFFERED_AUDIO_METHODS) {
+            val body = if (request.body.isEmpty() && request.method == "GETANCHOR") emptyMap() else {
+                runCatching { asMap(BplistCodec.decode(request.body)) }.getOrNull()
+                    ?: return RtspMessage.Response(status = 400)
+            }
+            val response = media.onBufferedAudioControl(this, request.method, body)
+            if (request.method != "GETANCHOR") debugLog("airplay ${request.method} $body -> ${response ?: "ok"}")
+            return if (response == null) RtspMessage.Response(status = 200) else RtspMessage.Response(
+                headers = mapOf("Content-Type" to PLIST_CONTENT_TYPE),
+                body = BplistCodec.encode(response),
+            )
+        }
+
         val path = request.path.lowercase()
         return when {
             path.endsWith("/pair-setup") -> RtspMessage.Response(
@@ -490,6 +515,18 @@ class AirPlaySession(
                         "airplay audio stream type=$type accepted=${streamResponse != null} " +
                             "dataPort=${streamResponse?.get("dataPort") ?: "none"} " +
                             "controlPort=${streamResponse?.get("controlPort") ?: "none"}",
+                    )
+                    if (streamResponse != null) {
+                        activeStreams.add(type)
+                        result.add(streamResponse)
+                    }
+                }
+                STREAM_TYPE_MAIN_BUFFERED_AUDIO -> {
+                    val streamResponse =
+                        if (config.bufferedAudioOutputEnabled) media.onBufferedAudio(this, stream) else null
+                    debugLog(
+                        "airplay buffered audio stream accepted=${streamResponse != null} " +
+                            "dataPort=${streamResponse?.get("dataPort") ?: "none"}",
                     )
                     if (streamResponse != null) {
                         activeStreams.add(type)
@@ -739,10 +776,13 @@ class AirPlaySession(
         const val STREAM_TYPE_ALT_AUDIO = 101
         const val STREAM_TYPE_MAIN_HIGH_AUDIO = 102
         const val STREAM_TYPE_DATA = 130
+        const val STREAM_TYPE_MAIN_BUFFERED_AUDIO = 103
 
         const val READ_CHUNK_BYTES = 16 * 1024
         const val EVENT_READY_POLL_MILLIS = 25L
         const val NANOS_PER_MILLISECOND = 1_000_000L
+        private val BUFFERED_AUDIO_METHODS =
+            setOf("SETRATE", "SETRATEANCHORTIME", "GETANCHOR", "FLUSHBUFFERED")
     }
 }
 

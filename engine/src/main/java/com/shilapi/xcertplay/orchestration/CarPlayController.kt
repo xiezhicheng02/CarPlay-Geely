@@ -977,6 +977,7 @@ class CarPlayController(
                 deviceId = deviceIdentifier,
                 btMac = hostBluetoothMac,
                 wirelessAudio = true,
+                mainBufferedAudio = true,
             )
 
             onStatus(CarPlayStatus.AttachingNetwork)

@@ -40,6 +40,7 @@ object CarPlayAudioFormats {
         microphone: Boolean,
         wireless: Boolean,
         supportedOutput: Set<Long>? = null,
+        mainBuffered: Boolean = false,
     ): List<Map<String, Any?>> {
         val opus = quality.opusEnabled
         val allowed = supportedOutput?.fold(0L) { bits, bit -> bits or bit }
@@ -101,6 +102,9 @@ object CarPlayAudioFormats {
             add(entry(100, "speechRecognition", assistantBits, microphoneBits))
             add(entry(101, "default", navigationBits))
             add(entry(102, "media", musicAac))
+            // The buffered music stream (type 103). The iPhone (iOS 27) opened it only with
+            // AAC-LC; declaring it is what lets Apple Music keep playing while video buffers.
+            if (mainBuffered) add(entry(103, "media", musicAac))
         }
     }
 }
