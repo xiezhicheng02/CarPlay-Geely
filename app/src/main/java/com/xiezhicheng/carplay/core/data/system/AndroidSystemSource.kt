@@ -384,7 +384,13 @@ class AndroidSystemSource(
             return
         }
         try {
-            manager.addOnActiveSessionsChangedListener(sessionsChangedListener, null, mainHandler)
+            // 必须传入本应用的 NotificationListener 组件；传 null 时系统会要求
+            // MEDIA_CONTENT_CONTROL 签名权限并抛 SecurityException（"Missing permission to control media"）。
+            manager.addOnActiveSessionsChangedListener(
+                sessionsChangedListener,
+                mediaListenerComponent(),
+                mainHandler,
+            )
             syncMediaController(manager.getActiveSessions(mediaListenerComponent()))
         } catch (e: SecurityException) {
             logMediaAccessMissing(e)
