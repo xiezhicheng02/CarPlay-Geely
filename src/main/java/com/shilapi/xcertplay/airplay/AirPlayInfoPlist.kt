@@ -47,7 +47,16 @@ object AirPlayInfoPlist {
         )
         if (!config.disableAudioOutput) {
             info["audioLatencies"] = audioLatencies()
-            info["audioFormats"] = CarPlayAudioFormats.build(config.audioQuality, config.microphone, config.wirelessAudio, config.audioSupportedFormats)
+            info["audioFormats"] = CarPlayAudioFormats.build(
+                config.audioQuality,
+                config.microphone,
+                config.wirelessAudio,
+                config.audioSupportedFormats,
+                mainBuffered = config.bufferedAudioOutputEnabled,
+            )
+            // With the mainBuffered session feature the iPhone requires this key; an empty
+            // dictionary is accepted.
+            if (config.bufferedAudioOutputEnabled) info["mainBufferedInfo"] = emptyMap<String, Any?>()
         }
         info["extendedFeatures"] = listOf("vocoderInfo", "enhancedRequestCarUI")
         info["displays"] = displays
@@ -258,6 +267,7 @@ internal object AirPlayDisplayControlFactory {
             val requested = strings(value)
             val supported = linkedSetOf("viewAreas")
             if (config.hevc) supported += "hevc"
+            if (config.bufferedAudioOutputEnabled) supported += "mainBuffered"
             if (eventPortAvailable) {
                 supported += "iAPChannel"
                 if (config.cluster != null) supported += listOf("altScreen", "uiContext")

@@ -8,6 +8,8 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.math.BigInteger
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 /** Rendering seam for the decrypted CarPlay media streams. */
@@ -62,6 +64,28 @@ class CarPlayMediaEngine(
     private val audioCaptures = ConcurrentHashMap<Int, AudioPacketCapture>()
     private val pendingIapTunnels = ConcurrentHashMap<AirPlaySession, PendingIapTunnel>()
     @Volatile private var iapTunnelHandler: ((BlockingDuplexByteStream) -> Boolean)? = null
+
+    private val bufferedStreams = ConcurrentHashMap<AirPlaySession, BufferedStream>()
+    private class BufferedStream(val stream: BufferedAudioStream, val connectionId: Any?)
+
+    // The sink has one type-103 renderer, even while old control sessions remain connected.
+    // Never hold this lock when closing/controlling a stream: sink callbacks can reenter us.
+    private val bufferedOwnershipLock = Any()
+    private var bufferedOwner: AirPlaySession? = null
+    private var bufferedTransition: BufferedTransition? = null
+    private val retiredBufferedSessions = Collections.newSetFromMap(WeakHashMap<AirPlaySession, Boolean>())
+    private class BufferedTransition(val session: AirPlaySession, val candidate: BufferedStream?) {
+        var cancelled = false // guarded by bufferedOwnershipLock
+        var retiring: BufferedStream? = null
+    }
+
+    private fun mayInstallBufferedLocked(session: AirPlaySession): Boolean {
+        // A reentrant sink callback cannot wait for itself. Preserve its retirement barrier
+        // until cleanup completes; the volatile flag requires no reverse stream-lock order.
+        bufferedTransition?.takeIf { it.candidate == null && it.retiring?.stream?.outputCleanupComplete == true }
+            ?.let { bufferedTransition = null }
+        return !session.isClosed && session !in retiredBufferedSessions && bufferedTransition == null
+    }
 
     override fun setIapTunnelHandler(handler: ((BlockingDuplexByteStream) -> Boolean)?) {
         iapTunnelHandler = handler
@@ -186,6 +210,106 @@ class CarPlayMediaEngine(
         )
     }
 
+    override fun onBufferedAudio(session: AirPlaySession, stream: Map<String, Any?>): Map<String, Any?>? {
+        if (!synchronized(bufferedOwnershipLock) { mayInstallBufferedLocked(session) }) return null
+        val type = BufferedAudioStream.STREAM_TYPE
+        val streamKey = StreamKey(session, type)
+        val key = stream["shk"] as? ByteArray
+        if (key == null || key.size != 32) {
+            Log.w(TAG, "buffered audio SETUP without a 32-byte shk; declined")
+            return null
+        }
+        val format = AudioStreamCodec.fromFormatBits((stream["audioFormat"] as? Number)?.toLong() ?: 0L, type, "media")
+        if (format.codec != AudioCodecKind.AAC_LC) {
+            Log.w(TAG, "buffered audio format ${stream["audioFormat"]} is not AAC-LC; declined")
+            return null
+        }
+        if (stream["ct"]?.let { it !is Number || it.toInt() != 4 } == true ||
+            stream["spf"]?.let { it !is Number || it.toInt() != 1024 } == true) {
+            Log.w(TAG, "buffered audio requires AAC and 1024 samples per frame; declined")
+            return null
+        }
+        val peer = session.remoteAddress ?: return null
+        val buffered = try {
+            BufferedAudioStream(key, format, sink, session::logDebug, expectedPeer = peer)
+        } catch (error: Exception) {
+            Log.w(TAG, "buffered audio listener failed", error)
+            return null
+        }
+        // Validate before retiring a healthy owner. Detach its registry entries first, but
+        // keep a transition barrier until close has finished its final sink callback.
+        val candidate = BufferedStream(buffered, stream["streamConnectionID"])
+        val transition = BufferedTransition(session, candidate)
+        var previous: BufferedStream? = null
+        val accepted = synchronized(bufferedOwnershipLock) {
+            if (!mayInstallBufferedLocked(session)) false else {
+                bufferedTransition = transition
+                bufferedOwner?.let { oldSession ->
+                    previous = detachBufferedLocked(oldSession)
+                    if (oldSession !== session) retiredBufferedSessions.add(oldSession)
+                }
+                transition.retiring = previous
+                true
+            }
+        }
+        if (!accepted) {
+            buffered.close()
+            return null
+        }
+        val retired = runCatching { previous?.stream?.close() }.isSuccess &&
+            previous?.stream?.outputCleanupComplete != false
+        val installed = synchronized(bufferedOwnershipLock) {
+            val usable = retired && bufferedTransition === transition && !transition.cancelled &&
+                !session.isClosed && session !in retiredBufferedSessions
+            if (usable) {
+                streams[streamKey] = buffered
+                bufferedStreams[session] = candidate
+                bufferedOwner = session
+            }
+            if (bufferedTransition === transition) {
+                bufferedTransition = if (retired) null else BufferedTransition(session, null).also { it.retiring = previous }
+            }
+            usable
+        }
+        if (!installed) {
+            buffered.close()
+            return null
+        }
+        buffered.start()
+        if (bufferedStreams[session] !== candidate) return null
+        Log.i(TAG, "buffered audio stream client=${stream["clientID"]} rate=${format.sampleRate} port=${buffered.port}")
+        return linkedMapOf(
+            "type" to type,
+            "dataPort" to buffered.port,
+            "audioBufferSize" to BufferedAudioStream.AUDIO_BUFFER_BYTES,
+        )
+    }
+
+    override fun onBufferedAudioControl(
+        session: AirPlaySession,
+        method: String,
+        body: Map<String, Any?>,
+    ): Map<String, Any?>? {
+        val buffered = synchronized(bufferedOwnershipLock) { bufferedStreams[session]?.stream } ?: return null
+        val rtpTime = (body["rtpTime"] as? Number)?.toLong()
+        val rate = when ((body["rate"] as? Number)?.toDouble()) {
+            0.0 -> 0
+            1.0 -> 1
+            else -> null
+        }
+        return when (method) {
+            "SETRATE", "SETRATEANCHORTIME" -> {
+                if (rate == null || rate !in 0..1) null else buffered.setRate(rtpTime, rate, session.syncedNtp())
+            }
+            "GETANCHOR" -> buffered.anchor()
+            "FLUSHBUFFERED" -> {
+                (body["flushUntilTS"] as? Number)?.toLong()?.let { buffered.flush(it) }
+                null
+            }
+            else -> null
+        }
+    }
+
     override fun onDataStream(session: AirPlaySession, stream: Map<String, Any?>): Map<String, Any?>? {
         val uuid = (stream["clientTypeUUID"] as? String)?.uppercase() ?: return null
         if (uuid != IAP_DATASTREAM_UUID) return null
@@ -276,7 +400,8 @@ class CarPlayMediaEngine(
 
     override fun onFeedback(session: AirPlaySession): Map<String, Any?>? {
         val active = audioMeta.values.toList()
-        if (active.isEmpty()) return null
+        val buffered = bufferedStreams[session]
+        if (active.isEmpty() && buffered == null) return null
         val streams = active.map { meta ->
             val entry = linkedMapOf<String, Any?>(
                 "type" to meta.type,
@@ -299,11 +424,15 @@ class CarPlayMediaEngine(
                 entry["sampleTime"] = sampleTime
             }
             entry
-        }
+        } + listOfNotNull(buffered?.let { it.stream.feedback(session.syncedNtp(), it.connectionId) })
         return linkedMapOf("streams" to streams)
     }
 
     override fun onTeardown(session: AirPlaySession, type: Int) {
+        if (type == BufferedAudioStream.STREAM_TYPE) {
+            retireBuffered(session)
+            return
+        }
         if (type == STREAM_TYPE_DATA) clearPendingIapTunnel(session)
         stopMicrophone(StreamKey(session, type))
         audioMeta.remove(type)
@@ -318,8 +447,9 @@ class CarPlayMediaEngine(
 
     override fun onSessionClosed(session: AirPlaySession) {
         clearPendingIapTunnel(session)
+        retireBuffered(session)
         pendingMicrophone.keys.filter { it.session === session }.forEach(::stopMicrophone)
-        val sessionStreams = streams.keys.filter { it.session === session }
+        val sessionStreams = streams.keys.filter { it.session === session && it.type != BufferedAudioStream.STREAM_TYPE }
         sessionStreams
             .filter { isScreenStreamType(it.type) }
             .forEach {
@@ -332,6 +462,41 @@ class CarPlayMediaEngine(
         audioMeta.clear()
         audioCaptures.values.forEach(AudioPacketCapture::close)
         audioCaptures.clear()
+    }
+
+    /** Removes ownership before a close that may block on delivery or invoke the sink. */
+    private fun detachBufferedLocked(session: AirPlaySession): BufferedStream? {
+        val previous = bufferedStreams.remove(session)
+        previous?.let { streams.remove(StreamKey(session, BufferedAudioStream.STREAM_TYPE), it.stream) }
+        if (bufferedOwner === session) bufferedOwner = null
+        return previous
+    }
+
+    private fun retireBuffered(session: AirPlaySession) {
+        var pending: BufferedStream? = null
+        var retirement: BufferedTransition? = null
+        val previous = synchronized(bufferedOwnershipLock) {
+            bufferedTransition?.takeIf { it.session === session }?.let {
+                it.cancelled = true
+                pending = it.candidate
+                // The SETUP thread still owns the barrier while it closes the earlier owner.
+            }
+            detachBufferedLocked(session).also {
+                if (it != null && bufferedTransition == null) {
+                    retirement = BufferedTransition(session, null).also { barrier -> barrier.retiring = it }
+                    bufferedTransition = retirement
+                }
+            }
+        }
+        try {
+            pending?.stream?.close()
+            previous?.stream?.close()
+        } finally {
+            synchronized(bufferedOwnershipLock) {
+                if (retirement != null && bufferedTransition === retirement &&
+                    previous?.stream?.outputCleanupComplete == true) bufferedTransition = null
+            }
+        }
     }
 
     private fun replacePendingIapTunnel(session: AirPlaySession, next: PendingIapTunnel) {

@@ -57,6 +57,12 @@ data class AirPlayConfig(
     val disableAudioOutput: Boolean = false,
     val microphone: Boolean = false,
     val wirelessAudio: Boolean = false,
+    /**
+     * CarPlay's main buffered audio (type 103): music apps that support it send music ahead of
+     * time over TCP, so short Wi-Fi gaps do not interrupt playback. Needs the mainBuffered session
+     * feature plus the 103 stream; without it the iPhone sends no audio stream at all.
+     */
+    val mainBufferedAudio: Boolean = false,
     val manufacturer: String = "xcertplay",
     val model: String = "xcertplay",
     val oemLabel: String = "xcertplay",
@@ -64,3 +70,6 @@ data class AirPlayConfig(
     val audioQuality: AudioQualitySettings = AudioQualitySettings(),
     val audioSupportedFormats: Set<Long>? = null,
 )
+
+internal val AirPlayConfig.bufferedAudioOutputEnabled: Boolean
+    get() = mainBufferedAudio && !disableAudioOutput
