@@ -293,7 +293,10 @@ object HomeUiMapper {
         mediaAccessGranted: Boolean,
     ): MusicUi {
         val hasCarPlayMedia = connected && !carPlayAudio.title.isNullOrBlank()
-        val hasBluetoothMedia = !hasCarPlayMedia && bluetoothMedia.title.isNotBlank()
+        // 连接 CarPlay 后音乐卡只绑定 CarPlay 的音频媒体：连接前遗留的本机媒体（fromCarPlay=false）一律忽略，
+        // 没有 CarPlay 媒体时回退到「iPhone 音乐」空闲卡。
+        val hasBluetoothMedia = !hasCarPlayMedia && bluetoothMedia.title.isNotBlank() &&
+            (!connected || bluetoothMedia.fromCarPlay)
 
         if (hasCarPlayMedia) {
             return MusicUi(
