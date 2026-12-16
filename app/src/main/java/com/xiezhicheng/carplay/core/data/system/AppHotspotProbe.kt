@@ -24,7 +24,7 @@ object AppHotspotProbe {
         val interfaces = runCatching { NetworkInterface.getNetworkInterfaces() }.getOrNull() ?: return null
         for (ni in Collections.list(interfaces)) {
             val name = ni.name.lowercase()
-            if (!(name.startsWith("ap") || name.startsWith("softap") || name.startsWith("wifiap"))) continue
+            if (!(name.startsWith("ap") || name.startsWith("softap") || name.startsWith("wifi ap"))) continue
             if (!ni.isUp || ni.isLoopback) continue
             val addresses = Collections.list(ni.inetAddresses)
             val v4 = addresses.filterIsInstance<Inet4Address>().firstOrNull { it.isSiteLocalAddress } ?: continue
