@@ -390,4 +390,35 @@ class HomeUiMapperTest {
         assertFalse(state.music.hasMedia)
         assertEquals("暂无媒体", state.music.title)
     }
+
+    @Test
+    fun `connected carplay ignores media left over from local source`() {
+        val carSystem = CarSystemInfo(
+            carPlayInfo = CarPlayInfo(
+                isConnection = true,
+                carPlayPhoneInfo = CarPlayPhoneInfo(connectionType = CarPlayConnectionType.WIRELESS_BT_WIFI),
+                connectedAtMs = now - 5_000L,
+            ),
+            bluetoothMediaInfo = BluetoothMediaInfo(
+                title = "本机歌曲",
+                artist = "本机歌手",
+                playState = BluetoothPlayState.PLAYING,
+                volumePercent = 50,
+                canPlayPause = true,
+                fromCarPlay = false,
+            ),
+        )
+
+        val state = HomeUiMapper.map(
+            carSystem = carSystem,
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+
+        assertTrue(state.music.hasMedia)
+        assertEquals("iPhone 音乐", state.music.title)
+        assertTrue(state.music.canPlayPause)
+        assertNull(state.music.artwork)
+    }
 }
