@@ -613,7 +613,7 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 **当前（阶段一）：`engine/` 通过 git subtree 从 [shilapi/xcertplay](https://github.com/shilapi/xcertplay) 的 `:shared` 同步。**
 
-- 上游基线：`xcertplay` 1.4.2（`master`，commit `1298fb3`），拆分后的 subtree 分支为 `shared-for-engine`（`3e65513`），首次接入为 squash commit `fed394c` / merge `4629dd1`。
+- 上游基线：`xcertplay` 1.4.2（`master`，commit `1298fb3`），拆分后的 subtree 分支为 `shared-for-engine`（`3e65513`），首次接入为 squash commit `fed394c` / merge `4629dd1`。2026-12-17 在 xcertplay 本地提交 `75d0d61` 补上无线 CarPlay 的 `mainBuffered`（103 缓冲音频），经 `shared-for-engine-buffered`（`ed5ee8c`）subtree pull 为 merge `3529cd2`；详见 `docs/dev/SUBTREE.md`。
 - `:engine` 保留上游包名（`com.shilapi.xcertplay.*`）与源目录；本地只做构建文件/依赖适配（`engine/build.gradle` 使用 `libs.*`，对应别名补在 `gradle/libs.versions.toml`：`androidx-app`、`androidx-media3-*`、`bouncycastle`、`concentus`）。
 - **0 改动守卫**：`engine/` 必须与 `engine-upstream.lock` 记录的 subtree 基线一致；`./gradlew verifyEngineUntouched` 校验，并在 `:app` / `:engine` 等模块 `preBuild` 前自动执行（引擎有任何本地改动会直接让构建失败并列出文件）。
 - 同步命令、冲突策略与升级步骤见 [`docs/dev/SUBTREE.md`](docs/dev/SUBTREE.md)。

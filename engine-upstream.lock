@@ -1,4 +1,4 @@
 # engine/ 是 xcertplay shared 的 git subtree（同步方式见 docs/dev/SUBTREE.md）。
 # verifyEngineUntouched 以该 commit 为基线：engine/ 必须与它完全一致（0 改动）。
 # 升级上游（subtree pull）后，把本行替换为新的 merge commit，并同步更新 docs/dev/SUBTREE.md。
-4629dd124bcfe8adbca82cc3b2bab7a37264c240
+3529cd2fb159b9b9811e81039eae293ef2939770
