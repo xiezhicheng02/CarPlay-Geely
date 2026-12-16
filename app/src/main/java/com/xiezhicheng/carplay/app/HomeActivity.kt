@@ -214,6 +214,9 @@ class HomeActivity : ComponentActivity(), HomeActions {
                     wasConnected = true
                     commitPendingConfig()
                     reuseAttempt = null
+                    // 连上 CarPlay 后首页也要持有音频焦点：车机才会把音源切到 CarPlay。
+                    // 投屏页可见时 CarPlayProjectionActivity.onRequestAudioFocus 也会再请求一次（幂等）。
+                    carSystem.requestProjectionAudioFocus()
                 } else {
                     if (wasConnected) {
                         // 会话结束（断开/失败）：把最后断开 CarPlay 的手机置顶到设置页「已配对设备」最前。
