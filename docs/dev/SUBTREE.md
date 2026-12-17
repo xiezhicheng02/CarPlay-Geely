@@ -8,12 +8,12 @@
 | 项 | 值 |
 |---|---|
 | 上游仓库 | https://github.com/shilapi/xcertplay |
-| 上游版本 | 1.4.2（`master`）+ 本地补丁 `75d0d61`（mainBuffered）、`c5a5575`（route guidance）、`56607f8`（RouteGuidanceDisplayComponent 声明，见下） |
-| 上游 commit | `1298fb3`（另有本地提交 `75d0d61`、`c5a5575`、`56607f8`，未推送上游） |
-| subtree 分支 | `shared-for-engine`（首次接入 `3e65513`）；历史 `shared-for-engine-buffered`（`ed5ee8c`，合入 `3529cd2`）；`shared-for-engine-navigation`（`cd73e58`）；最近 `shared-for-engine-rgd3`（`bea1b2c`，合入 `b005be1`） |
+| 上游版本 | 1.4.2（`master`）+ 本地补丁 `75d0d61`（mainBuffered）、`c5a5575`（route guidance）、`d7eedb4`（RouteGuidanceDisplayComponent 声明，见下） |
+| 上游 commit | `1298fb3`（另有本地提交 `75d0d61`、`c5a5575`、`d7eedb4`，未推送上游） |
+| subtree 分支 | `shared-for-engine`（首次接入 `3e65513`）；历史 `shared-for-engine-buffered`（`ed5ee8c`，合入 `3529cd2`）；`shared-for-engine-navigation`（`cd73e58`）；最近 `shared-for-engine-rgd3`（`3406e54`，合入 `e662f6a`） |
 | 首次接入 | CarPlayGeely `fed394c`（squash）+ `4629dd1`（merge） |
 | 本地路径 | `engine/`（package `com.shilapi.xcertplay.*`，namespace `com.shilapi.xcertplay.shared`） |
-| 守卫基线（`engine-upstream.lock`） | `b005be16009c7950a97abb58d5c6536ff6343c65`（RouteGuidanceDisplayComponent subtree pull merge commit，2026-12-18） |
+| 守卫基线（`engine-upstream.lock`） | `e662f6afe03b1e1d040bb8d9852be70ac89dc34a`（RouteGuidanceDisplayComponent subtree pull merge commit，2026-12-18） |
 
 ## 本地补丁：mainBuffered（103，缓冲音频）
 
@@ -31,9 +31,9 @@
 - `orchestration/CarPlayController.kt`：`onIap2Incoming` 中分派 `ROUTE_GUIDANCE_UPDATE` / `MANEUVER_UPDATE` / `LANE_GUIDANCE_INFO_UPDATE` 到 `CarPlayNavigation`。
 split 分支 `shared-for-engine-navigation` = `cd73e5872c8fd3fe262fa0063d51a4c82f7e3005`；subtree pull 后的 merge commit = `15a763bf4405c0b9422c9bd63d05e9dce25d452f`（2026-12-18）。
 
-离线真机验证发现：仅订阅 0x5200 还不够，iOS 需要配件的 IdentificationInformation 声明 ExternalAccessory `RouteGuidanceDisplayComponent`（field 30）才会下发 0x5201/0x5202/0x5204。补丁在 `xcertplay` 本地 `master` 提交 `56607f8`（`feat(navigation): declare RouteGuidanceDisplayComponent so iOS sends route guidance`）：
+离线真机验证发现：仅订阅 0x5200 还不够，iOS 需要配件的 IdentificationInformation 声明 ExternalAccessory `RouteGuidanceDisplayComponent`（field 30）才会下发 0x5201/0x5202/0x5204。补丁在 `xcertplay` 本地 `master` 提交 `d7eedb4`（`feat(navigation): declare RouteGuidanceDisplayComponent so iOS sends route guidance`）：
 - `transport/Iap2IdentificationClient.kt`：`identificationInformation` 增加 `group(30) { u16(0,16); string(1,"RouteGuidanceDisplayComponent"); u16(2,256); u16(4,256); u16(6,6); u16(7,256); u16(8,6) }`（当前道路名/下一动作后道路名/车道描述长度 256，动作与车道存储容量 6，与公开实现 mib2q-carplay-rgi 一致）；`MESSAGES_RECEIVED_FROM_PHONE` 增加 `0x5204` LaneGuidanceInfoUpdate。
-split 分支 `shared-for-engine-rgd3` = `bea1b2c92fa698fed198225872964d38adb6f925`；subtree pull 后的 merge commit（当前 `engine-upstream.lock` 基线）= `b005be16009c7950a97abb58d5c6536ff6343c65`（2026-12-18）。
+split 分支 `shared-for-engine-rgd3` = `3406e544d01a213228cf8a79d2c367c4404c993f`；subtree pull 后的 merge commit（当前 `engine-upstream.lock` 基线）= `e662f6afe03b1e1d040bb8d9852be70ac89dc34a`（2026-12-18）。
 
 ## 首次接入（已完成，留档）
 
@@ -53,7 +53,7 @@ git subtree add --prefix=engine ..\..\StudioProjects\xcertplay shared-for-engine
 
 ## 0 改动守卫（verifyEngineUntouched）
 
-- 基线 commit 写在仓库根的 `engine-upstream.lock`（注释行 + 一行 hash）。当前基线见「当前基线」表（`b005be16009c7950a97abb58d5c6536ff6343c65`，2026-12-18）。
+- 基线 commit 写在仓库根的 `engine-upstream.lock`（注释行 + 一行 hash）。当前基线见「当前基线」表（`e662f6afe03b1e1d040bb8d9852be70ac89dc34a`，2026-12-18）。
 - 手动校验：`./gradlew verifyEngineUntouched`
 - 自动执行：根 `build.gradle.kts` 把该任务挂到各模块 `preBuild` / `check` 之前；任何 `:app`、`:engine` 等构建都会先校验。
 - 判定：`git diff --name-status <基线> -- engine` 与 `git status --porcelain -- engine` 都必须为空；发现改动/未跟踪文件时构建失败并列出文件。
