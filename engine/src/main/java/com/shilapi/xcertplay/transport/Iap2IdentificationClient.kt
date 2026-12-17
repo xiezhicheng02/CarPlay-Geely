@@ -268,6 +268,19 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                         void(5)
                     }
                 }
+
+                // ExternalAccessory RouteGuidanceDisplayComponent (0x001E):
+                // the phone only starts sending 0x5201/0x5202/0x5204 guidance
+                // once the accessory declares it can display route guidance.
+                group(30) {
+                    u16(0, 16)
+                    string(1, "RouteGuidanceDisplayComponent")
+                    u16(2, 256) // MaxCurrentRoadNameLength
+                    u16(4, 256) // MaxAfterManeuverRoadNameLength
+                    u16(6, 6) // MaxGuidanceManeuverStorageCapacity
+                    u16(7, 256) // MaxLaneGuidanceDescriptionLength
+                    u16(8, 6) // MaxLaneGuidanceStorageCapacity
+                }
             }
         }
 
@@ -301,6 +314,7 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
             0x5001, // NowPlayingUpdate
             0x5201, // RouteGuidanceUpdate
             0x5202, // RouteGuidanceManeuverUpdate
+            0x5204, // LaneGuidanceInfoUpdate
             0xae01, // PowerUpdate
             0x4158, // CommunicationsUpdate
             0x4155, // CallStateUpdate
