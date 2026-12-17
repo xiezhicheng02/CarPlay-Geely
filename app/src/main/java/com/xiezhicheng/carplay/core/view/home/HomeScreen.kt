@@ -118,6 +118,7 @@ fun HomeScreen(
                             actions = actions,
                             modifier = Modifier.weight(1f),
                             fillHeight = true,
+                            onOpenProjection = if (state.carPlay.connected) actions::onOpenProjection else null,
                         )
                     }
                 }

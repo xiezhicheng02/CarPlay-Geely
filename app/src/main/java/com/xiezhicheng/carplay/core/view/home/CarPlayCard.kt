@@ -79,7 +79,11 @@ fun CarPlayCard(
     fillHeight: Boolean = false,
 ) {
     val colors = HomeTheme.colors
-    HomeCard(modifier = modifier, fillHeight = fillHeight) {
+    HomeCard(
+        modifier = modifier,
+        fillHeight = fillHeight,
+        onClick = if (carPlay.connected) onOpenProjection else null,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier

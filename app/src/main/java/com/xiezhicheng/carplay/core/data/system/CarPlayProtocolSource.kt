@@ -70,6 +70,9 @@ class CarPlayProtocolSource(
     private var audioFocus: AndroidMediaSink.AudioFocusSession? = null
     @Volatile private var projectionSurface: Surface? = null
 
+    /** AirPlay 事件/控制通道是阻塞 socket；所有会话命令串行投递到 IO 线程，避免主线程触网导致会话断开。 */
+    private val sessionCommands = Dispatchers.IO.limitedParallelism(1)
+
     /** 当前活跃的 AirPlay 会话；用于方向盘按键/首页 Siri 按钮直接向会话发 HID/命令（引擎 0 改动）。 */
     @Volatile private var activeSession: AirPlaySession? = null
 
@@ -416,18 +419,22 @@ class CarPlayProtocolSource(
     /** 投屏页 Surface 就绪：把 CarPlay 主屏流接到该 Surface，并请求一个关键帧以便尽快出画面。 */
     fun attachProjectionSurface(surface: Surface) {
         projectionSurface = surface
-        val sink = mediaSink ?: return
-        runCatching {
-            sink.setSurface(STREAM_MAIN_SCREEN, surface)
-            sink.requestKeyFrame(STREAM_MAIN_SCREEN)
-        }.onFailure { Log.w(TAG, "attach projection surface failed", it) }
+        scope.launch(sessionCommands) {
+            val sink = mediaSink ?: return@launch
+            runCatching {
+                sink.setSurface(STREAM_MAIN_SCREEN, surface)
+                sink.requestKeyFrame(STREAM_MAIN_SCREEN)
+            }.onFailure { Log.w(TAG, "attach projection surface failed", it) }
+        }
     }
 
     /** 投屏页 Surface 销毁：解除绑定，但不断开 CarPlay 会话。 */
     fun detachProjectionSurface(surface: Surface) {
         if (projectionSurface === surface) projectionSurface = null
-        runCatching { mediaSink?.clearSurface(STREAM_MAIN_SCREEN, surface) }
-            .onFailure { Log.w(TAG, "detach projection surface failed", it) }
+        scope.launch(sessionCommands) {
+            runCatching { mediaSink?.clearSurface(STREAM_MAIN_SCREEN, surface) }
+                .onFailure { Log.w(TAG, "detach projection surface failed", it) }
+        }
     }
 
     /** 用户进入投屏页时请求音频焦点（只在宿主可见时请求）。 */
@@ -436,7 +443,11 @@ class CarPlayProtocolSource(
     }
 
     /** 把投屏页的触摸事件（归一化坐标）发送给 CarPlay 会话。 */
-    fun sendTouch(contacts: List<AirPlayContact>): Boolean = controller?.sendTouch(contacts) == true
+    fun sendTouch(contacts: List<AirPlayContact>): Boolean {
+        val current = controller ?: return false
+        scope.launch(sessionCommands) { runCatching { current.sendTouch(contacts) } }
+        return true
+    }
 
     // endregion
 
@@ -445,13 +456,15 @@ class CarPlayProtocolSource(
     /** 把方向盘媒体键（PLAY_PAUSE/NEXT/PREVIOUS）转发给当前 AirPlay 会话；无会话返回 false。 */
     fun sendSteeringMedia(index: Int): Boolean {
         val session = activeSession ?: return false
-        return runCatching { session.sendMedia(index) }.isSuccess
+        scope.launch(sessionCommands) { runCatching { session.sendMedia(index) } }
+        return true
     }
 
     /** 唤起当前 CarPlay 会话的 Siri（方向盘麦克风键长按 / 首页 Siri 按钮）；无会话返回 false。 */
     fun requestSiri(): Boolean {
         val session = activeSession ?: return false
-        return runCatching { session.invokeSiri() }.isSuccess
+        scope.launch(sessionCommands) { runCatching { session.invokeSiri() } }
+        return true
     }
 
     // endregion

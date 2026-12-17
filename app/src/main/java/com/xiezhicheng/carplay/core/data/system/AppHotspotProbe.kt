@@ -20,11 +20,21 @@ object AppHotspotProbe {
 
     fun probe(): ApInterfaceInfo? = runCatching { findApInterface() }.getOrNull()
 
+    /**
+     * Linux 网卡名不含空格：Android 的 Wi-Fi AP 网卡是 `ap0`/`wifiap0`/`softap0`
+     * （高通/小米多为 `ap0`，部分机型为 `wifiap0`）。前缀匹配前先小写。
+     */
+    internal fun isApInterfaceName(name: String): Boolean {
+        val normalized = name.lowercase()
+        return normalized.startsWith("ap") ||
+            normalized.startsWith("softap") ||
+            normalized.startsWith("wifiap")
+    }
+
     private fun findApInterface(): ApInterfaceInfo? {
         val interfaces = runCatching { NetworkInterface.getNetworkInterfaces() }.getOrNull() ?: return null
         for (ni in Collections.list(interfaces)) {
-            val name = ni.name.lowercase()
-            if (!(name.startsWith("ap") || name.startsWith("softap") || name.startsWith("wifi ap"))) continue
+            if (!isApInterfaceName(ni.name)) continue
             if (!ni.isUp || ni.isLoopback) continue
             val addresses = Collections.list(ni.inetAddresses)
             val v4 = addresses.filterIsInstance<Inet4Address>().firstOrNull { it.isSiteLocalAddress } ?: continue

@@ -73,6 +73,7 @@ fun MusicCard(
     actions: HomeActions,
     modifier: Modifier = Modifier,
     fillHeight: Boolean = false,
+    onOpenProjection: (() -> Unit)? = null,
 ) {
     val colors = HomeTheme.colors
     var volumeExpanded by remember { mutableStateOf(false) }
@@ -80,6 +81,7 @@ fun MusicCard(
         modifier = modifier,
         fillHeight = fillHeight,
         padding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        onClick = onOpenProjection,
     ) {
         Box(
             modifier = Modifier
