@@ -259,6 +259,15 @@ data class Iap2DeviceTransportIdentifier(
     val usbTransportIdentifier: String?,
 )
 
+/** The route-guidance display named in identification group 30 and 0x5200 parameter 0. */
+object Iap2RouteGuidanceDisplay {
+    /** Wired transport: component identifier 1. */
+    const val WIRED_IDENTIFIER = 1
+    /** Wireless transport: identifier 2; on wireless CarPlay component 1 is the CarPlay transport. */
+    const val WIRELESS_IDENTIFIER = 2
+    const val NAME = "Instrument Cluster"
+}
+
 /** Typed codecs for power and subscription requests used during bring-up. */
 object Iap2ControlMessages {
     fun powerSourceUpdate(
@@ -275,7 +284,7 @@ object Iap2ControlMessages {
         optionalVoid(5, maxNonSiphoningCurrentExceeded)
     }
 
-    fun subscriptions(): List<Iap2Frame> = listOf(
+    fun subscriptions(routeGuidanceDisplayId: Int = Iap2RouteGuidanceDisplay.WIRED_IDENTIFIER): List<Iap2Frame> = listOf(
         Iap2Messages.build(Iap2Endpoints.START_NOW_PLAYING_UPDATES) {
             group(0) {
                 listOf(1, 4, 6, 12, 26).forEach(::void)
@@ -285,9 +294,8 @@ object Iap2ControlMessages {
             }
         },
         Iap2Messages.build(Iap2Endpoints.START_ROUTE_GUIDANCE_UPDATES) {
-            u16(0, 42)
-            void(1)
-            void(2)
+            // RouteGuidanceDisplayIdentifier: must match the identifier in identification group 30.
+            u16(0, routeGuidanceDisplayId)
         },
         Iap2Messages.build(Iap2Endpoints.START_POWER_UPDATES) {
             void(4)

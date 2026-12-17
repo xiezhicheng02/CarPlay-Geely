@@ -4,6 +4,7 @@ import com.shilapi.xcertplay.iap2.body.Iap2BodyReader
 import com.shilapi.xcertplay.iap2.catalog.Iap2Endpoints
 import com.shilapi.xcertplay.iap2.message.Iap2HidMessages
 import com.shilapi.xcertplay.iap2.message.Iap2Messages
+import com.shilapi.xcertplay.iap2.message.Iap2RouteGuidanceDisplay
 import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.iap2.wire.Iap2Frame
 import java.io.IOException
@@ -273,13 +274,17 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                 // the phone only starts sending 0x5201/0x5202/0x5204 guidance
                 // once the accessory declares it can display route guidance.
                 group(30) {
-                    u16(0, 16)
-                    string(1, "RouteGuidanceDisplayComponent")
-                    u16(2, 256) // MaxCurrentRoadNameLength
-                    u16(4, 256) // MaxAfterManeuverRoadNameLength
-                    u16(6, 6) // MaxGuidanceManeuverStorageCapacity
-                    u16(7, 256) // MaxLaneGuidanceDescriptionLength
-                    u16(8, 6) // MaxLaneGuidanceStorageCapacity
+                    // Wireless uses identifier 2: on wireless CarPlay component 1 is the CarPlay transport.
+                    // 0x5200 StartRouteGuidanceUpdates names this same identifier.
+                    u16(0, if (wireless != null) Iap2RouteGuidanceDisplay.WIRELESS_IDENTIFIER else Iap2RouteGuidanceDisplay.WIRED_IDENTIFIER)
+                    string(1, Iap2RouteGuidanceDisplay.NAME)
+                    u16(2, 64) // MaxCurrentRoadNameLength
+                    u16(3, 64) // MaxDestinationNameLength
+                    u16(4, 64) // MaxAfterManeuverRoadNameLength
+                    u16(5, 64) // MaxManeuverDescriptionLength
+                    u16(6, 8) // MaxGuidanceManeuverStorageCapacity
+                    u16(7, 64) // MaxLaneGuidanceDescriptionLength
+                    u16(8, 8) // MaxLaneGuidanceStorageCapacity
                 }
             }
         }
