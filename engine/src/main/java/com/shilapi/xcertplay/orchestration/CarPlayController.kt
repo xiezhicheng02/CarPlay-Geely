@@ -36,6 +36,7 @@ import com.shilapi.xcertplay.iap2.session.Iap2FileTransferReceiver
 import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.iap2.wire.Iap2Frame
 import com.shilapi.xcertplay.media.CarPlayMediaSessionBridge
+import com.shilapi.xcertplay.navigation.CarPlayNavigation
 import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
 import com.shilapi.xcertplay.mfi.LocalMfiAuthenticationClient
 import com.shilapi.xcertplay.mfi.MfiAuthenticationClient
@@ -264,6 +265,7 @@ class CarPlayController(
                 "AirPlay session active controller=${session.controllerId ?: "unknown"} " +
                     "peer=${session.host}",
             )
+            CarPlayNavigation.setConnected(true)
             uiListener?.onSessionActive(session)
         }
 
@@ -275,6 +277,7 @@ class CarPlayController(
                 }
             }
             debugLog("AirPlay session ended peer=${session.host}")
+            CarPlayNavigation.setConnected(false)
             uiListener?.onSessionEnded(session)
         }
 
@@ -405,7 +408,16 @@ class CarPlayController(
     }
 
     private fun onIap2Incoming(frame: Iap2Frame) {
-        if (frame.messageId != NOW_PLAYING_UPDATE) return
+        if (frame.messageId != NOW_PLAYING_UPDATE) {
+            if (frame.messageId == CarPlayNavigation.ROUTE_GUIDANCE_UPDATE ||
+                frame.messageId == CarPlayNavigation.ROUTE_GUIDANCE_MANEUVER_UPDATE ||
+                frame.messageId == CarPlayNavigation.LANE_GUIDANCE_UPDATE
+            ) {
+                runCatching { CarPlayNavigation.onFrame(frame) }
+                    .onFailure { debugLog("Could not decode iAP2 route guidance", it) }
+            }
+            return
+        }
         try {
             CarPlayMediaSessionBridge.publish(this, nowPlaying.update(frame))
         } catch (error: RuntimeException) {
