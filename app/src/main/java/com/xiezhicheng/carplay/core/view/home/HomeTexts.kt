@@ -211,4 +211,69 @@ object HomeTexts {
     }
 
     // endregion
+
+    // region 导航指引
+
+    fun navAction(move: NavMove): String = when (move) {
+        NavMove.STRAIGHT -> "直行"
+        NavMove.LEFT -> "左转"
+        NavMove.RIGHT -> "右转"
+        NavMove.SLIGHT_LEFT -> "靠左"
+        NavMove.SLIGHT_RIGHT -> "靠右"
+        NavMove.SHARP_LEFT -> "急左转"
+        NavMove.SHARP_RIGHT -> "急右转"
+        NavMove.U_TURN_LEFT -> "左掉头"
+        NavMove.U_TURN_RIGHT -> "右掉头"
+        NavMove.ROUNDABOUT -> "进入环岛"
+        NavMove.DESTINATION -> "到达目的地"
+    }
+
+    fun navArrowGlyph(move: NavMove): String = when (move) {
+        NavMove.STRAIGHT -> "↑"
+        NavMove.LEFT -> "↰"
+        NavMove.RIGHT -> "↱"
+        NavMove.SLIGHT_LEFT -> "↖"
+        NavMove.SLIGHT_RIGHT -> "↗"
+        NavMove.SHARP_LEFT -> "↰"
+        NavMove.SHARP_RIGHT -> "↱"
+        NavMove.U_TURN_LEFT -> "↩"
+        NavMove.U_TURN_RIGHT -> "↪"
+        NavMove.ROUNDABOUT -> "↻"
+        NavMove.DESTINATION -> "◎"
+    }
+
+    /** 距离：<1 km 按 10 m 取整；1–10 km 一位小数；≥10 km 取整。 */
+    fun navDistance(meters: Int): String {
+        if (meters <= 0) return ""
+        return when {
+            meters < 1_000 -> "${(((meters + 5) / 10) * 10).coerceAtLeast(10)} m"
+            meters < 10_000 -> "%.1f km".format(zh, meters / 1000.0)
+            else -> "${(meters + 500) / 1000} km"
+        }
+    }
+
+    /** 底部一行：剩余距离 · 剩余时间 · 到达时刻。 */
+    fun navRemaining(meters: Long, seconds: Long?, arrivalEpochSeconds: Long?): String {
+        val parts = ArrayList<String>()
+        if (meters > 0) parts += "剩余 ${navDistance(meters.toInt())}"
+        if (seconds != null && seconds > 0) {
+            val minutes = ((seconds + 30) / 60).toInt().coerceAtLeast(1)
+            parts += if (minutes < 60) "$minutes 分钟" else "${minutes / 60} 小时 ${minutes % 60} 分钟"
+        }
+        if (arrivalEpochSeconds != null && arrivalEpochSeconds > 0) {
+            parts += "${clock(arrivalEpochSeconds * 1000L)} 到达"
+        }
+        return parts.joinToString(" · ")
+    }
+
+    /** 车道角度 → 箭头：0 直行，正右负左。 */
+    fun navLaneGlyph(angle: Int): String = when {
+        angle >= 70 -> "→"
+        angle >= 20 -> "↗"
+        angle <= -70 -> "←"
+        angle <= -20 -> "↖"
+        else -> "↑"
+    }
+
+    // endregion
 }

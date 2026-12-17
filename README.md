@@ -520,7 +520,9 @@ Select-String -Path "app\src\main\java\com\xiezhicheng\carplay\core\data\system\
 
 ## CarPlay 接入（进行中，`2026-12-15` 起）
 
-当前进度（2026-12-15）：`engine` 模块（xcertplay `shared` 的 subtree）已接入；**无线 CarPlay 已在 Redmi K40（Android 13）+ iPhone 上跑通到「投屏中」**——本地离线 MFi 身份通过 iAP2 MFi 认证，iPhone 加入车机热点并完成 AirPlay `/pair-setup`、`/pair-verify`，iAP2 隧道的 NowPlaying 正常推送。
+当前进度（2026-12-18）：首页 CarPlay 左侧导航卡片接入 iAP2 路线指引（0x5201 转向/距离/道路、0x5202 剩余距离/时间/ETA、0x5204 车道箭头），xcertplay 本地补丁 `c5a5575` 经 subtree 同步到 `engine/`（merge `15a763b`）。无线 CarPlay 的 mainBuffered（103）缓冲音频本地补丁 `75d0d61` 已在 `engine/`（merge `3529cd2`）；待 iPhone 重连后验证车机音频输出。
+
+2026-12-15：`engine` 模块（xcertplay `shared` 的 subtree）已接入；**无线 CarPlay 已在 Redmi K40（Android 13）+ iPhone 上跑通到「投屏中」**——本地离线 MFi 身份通过 iAP2 MFi 认证，iPhone 加入车机热点并完成 AirPlay `/pair-setup`、`/pair-verify`，iAP2 隧道的 NowPlaying 正常推送。
 
 - **离线 MFi 身份（无硬件路线，参考 DiPlay）**：`app/src/main/assets/offline-mfi/{identity.pk8,certificate.p7b}` 是本地测试凭据（`*.pk8`/`*.p7b`/`offline-mfi/` 已 gitignore，不入库）；`OfflineMfiIdentity.install(context)` 把它们复制到 `noBackupFilesDir/offline-mfi` 并经 `FileProvider`（`offline_mfi_paths.xml`）以 `content://` 暴露给引擎的 `MfiTarget.LOCAL_FILES`。证书/私钥 7 天过期，过期后需重新生成。
 - **配置来源**：统一用 `SettingInfo.carPlayEngine` / `carPlayIdentity`（`core/model/SettingInfo.kt`）和 `SettingsRepository`（DataStore）。缺少配置时直接在 `SettingInfo`/`CarPlayEngineSettings` 加字段并补 `SettingsRepository` 的读写键即可。

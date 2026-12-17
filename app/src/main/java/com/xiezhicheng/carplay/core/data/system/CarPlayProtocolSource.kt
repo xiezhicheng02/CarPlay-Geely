@@ -17,6 +17,9 @@ import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.airplay.CarPlayMediaEngine
 import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.media.AndroidMediaSink
+import com.shilapi.xcertplay.navigation.CarPlayNavigation
+import com.shilapi.xcertplay.navigation.CarPlayNavigationSnapshot
+import com.shilapi.xcertplay.navigation.LaneGuidanceLane
 import com.shilapi.xcertplay.location.AndroidCarPlayLocationProvider
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
@@ -26,6 +29,8 @@ import com.shilapi.xcertplay.vehicle.VehicleLocationProvider
 import android.os.SystemClock
 import com.xiezhicheng.carplay.core.data.store.SettingsRepository
 import com.xiezhicheng.carplay.core.model.CarPlayAudioInfo
+import com.xiezhicheng.carplay.core.model.CarPlayNavInfo
+import com.xiezhicheng.carplay.core.model.CarPlayNavLane
 import com.xiezhicheng.carplay.core.model.CarPlayConnectStage
 import com.xiezhicheng.carplay.core.model.CarPlayConnectionType
 import com.xiezhicheng.carplay.core.model.CarPlayRunStatus
@@ -84,6 +89,47 @@ class CarPlayProtocolSource(
     /** 当前 CarPlay 主屏流分辨率；控制器创建前为 null（投屏页用配置值兜底）。 */
     val mainStreamSize: Pair<Int, Int>?
         get() = controller?.mainDisplay?.let { it.widthPixels to it.heightPixels }
+
+    @Volatile private var navLanes: List<CarPlayNavLane> = emptyList()
+
+    /** iAP2 路线指引快照回调（在 iAP2 读线程触发）。 */
+    private val navigationListener: (CarPlayNavigationSnapshot) -> Unit = { snapshot ->
+        val lanes = navLanes
+        carSystemMutableFlow.update { old ->
+            old.copy(
+                carPlayInfo = old.carPlayInfo.copy(
+                    carPlayNavInfo = CarPlayNavInfo(
+                        hasRoute = snapshot.hasRoute,
+                        maneuverType = snapshot.maneuverType,
+                        drivingSide = snapshot.drivingSide,
+                        distanceMeters = snapshot.distanceMeters,
+                        road = snapshot.road,
+                        arrivalEpochSeconds = snapshot.arrivalEpochSeconds,
+                        remainingSeconds = snapshot.remainingSeconds,
+                        remainingMeters = snapshot.remainingMeters,
+                        lanes = lanes,
+                    ),
+                ),
+            )
+        }
+    }
+
+    /** iAP2 车道指引回调（0x5204）。 */
+    private val laneNavigationListener: (List<LaneGuidanceLane>) -> Unit = { lanes ->
+        navLanes = lanes.map { CarPlayNavLane(angle = it.angle, recommended = it.recommended) }
+        carSystemMutableFlow.update { old ->
+            old.copy(
+                carPlayInfo = old.carPlayInfo.copy(
+                    carPlayNavInfo = old.carPlayInfo.carPlayNavInfo.copy(lanes = navLanes),
+                ),
+            )
+        }
+    }
+
+    init {
+        CarPlayNavigation.listener = navigationListener
+        CarPlayNavigation.laneListener = laneNavigationListener
+    }
 
     private val sessionListener = object : AirPlaySessionListener {
         override fun onSessionActive(session: AirPlaySession) {

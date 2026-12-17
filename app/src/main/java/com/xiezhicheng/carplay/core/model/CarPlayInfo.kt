@@ -8,6 +8,8 @@ data class CarPlayInfo(
     val isConnection: Boolean = false,
     val carPlayPhoneInfo: CarPlayPhoneInfo = CarPlayPhoneInfo.Empty,
     val carPlayAudioInfo: CarPlayAudioInfo = CarPlayAudioInfo.Empty,
+    /** iAP2 导航指引（0x5201/0x5202/0x5204）快照；无导航时为空。 */
+    val carPlayNavInfo: CarPlayNavInfo = CarPlayNavInfo.Empty,
     /** 本次会话建立时间（墙钟毫秒，用于首页“本次会话”时长）；0 表示未知。 */
     val connectedAtMs: Long = 0L,
     /** 当前主屏流分辨率（控制器创建后回填，用于首页“投屏画面”）；0 表示未知。 */
@@ -18,6 +20,41 @@ data class CarPlayInfo(
         val Empty = CarPlayInfo()
     }
 }
+
+/**
+ * CarPlay 导航指引快照（iAP2 0x5201 RouteGuidanceUpdate / 0x5202 ManeuverUpdate /
+ * 0x5204 LaneGuidanceInfoUpdate）。全部 val，仅内存持有，不持久化。
+ */
+data class CarPlayNavInfo(
+    /** 是否有当前转向指引（maneuverType != null）。 */
+    val hasRoute: Boolean = false,
+    /** Apple RouteGuidanceManeuverType；null 无指引。 */
+    val maneuverType: Int? = null,
+    /** 靠左/靠右通行（环岛/掉头方向）。 */
+    val drivingSide: Int = 0,
+    /** 距下一动作的距离（米）。 */
+    val distanceMeters: Int = 0,
+    /** 下一动作后的道路名。 */
+    val road: String = "",
+    /** 预计到达时间（epoch 秒）。 */
+    val arrivalEpochSeconds: Long? = null,
+    /** 剩余行驶时间（秒）。 */
+    val remainingSeconds: Long? = null,
+    /** 剩余行驶距离（米）。 */
+    val remainingMeters: Long? = null,
+    /** 车道指引条（0 直行，正右负左）。 */
+    val lanes: List<CarPlayNavLane> = emptyList(),
+) {
+    companion object {
+        val Empty = CarPlayNavInfo()
+    }
+}
+
+/** 一条车道指引。 */
+data class CarPlayNavLane(
+    val angle: Int = 0,
+    val recommended: Boolean = false,
+)
 
 /**
  * CarPlay 音频会话信息

@@ -68,11 +68,31 @@ data class CarPlayCardUi(
     val displayText: String = "",
 )
 
+/** 导航转向类型（由 iAP2 maneuverType 归类）。 */
+enum class NavMove {
+    STRAIGHT, LEFT, RIGHT, SLIGHT_LEFT, SLIGHT_RIGHT, SHARP_LEFT, SHARP_RIGHT,
+    U_TURN_LEFT, U_TURN_RIGHT, ROUNDABOUT, DESTINATION,
+}
+
+/** 一条车道指引的渲染数据。 */
+data class NavLaneUi(
+    val glyph: String = "↑",
+    val recommended: Boolean = false,
+)
+
 /** 导航同步（副屏/仪表预览）。 */
 data class NavSyncUi(
     val title: String = "导航未同步",
     val hint: String = "连接 iPhone 后，手机导航会同步到这里，并投送到仪表屏",
     val synced: Boolean = false,
+    /** 当前是否有转向指引（iPhone 正在导航）。 */
+    val hasRoute: Boolean = false,
+    val arrowGlyph: String = "↑",
+    val actionText: String = "",
+    val distanceText: String = "",
+    val road: String = "",
+    val remainingText: String = "",
+    val lanes: List<NavLaneUi> = emptyList(),
 )
 
 /** 多媒体卡片。 */

@@ -7,6 +7,8 @@ import com.xiezhicheng.carplay.core.model.BluetoothPlayState
 import com.xiezhicheng.carplay.core.model.CarPlayAudioInfo
 import com.xiezhicheng.carplay.core.model.CarPlayConnectionType
 import com.xiezhicheng.carplay.core.model.CarPlayInfo
+import com.xiezhicheng.carplay.core.model.CarPlayNavInfo
+import com.xiezhicheng.carplay.core.model.CarPlayNavLane
 import com.xiezhicheng.carplay.core.model.CarPlayPhoneInfo
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import com.xiezhicheng.carplay.core.model.LocationWeatherInfo
@@ -420,5 +422,59 @@ class HomeUiMapperTest {
         assertEquals("iPhone 音乐", state.music.title)
         assertTrue(state.music.canPlayPause)
         assertNull(state.music.artwork)
+    }
+
+    @Test
+    fun `connected carplay with route guidance fills the navigation panel`() {
+        val state = HomeUiMapper.map(
+            carSystem = CarSystemInfo(
+                carPlayInfo = CarPlayInfo(
+                    isConnection = true,
+                    carPlayNavInfo = CarPlayNavInfo(
+                        hasRoute = true,
+                        maneuverType = 1,
+                        drivingSide = 0,
+                        distanceMeters = 900,
+                        road = "新龙大道辅路",
+                        remainingMeters = 12_400,
+                        remainingSeconds = 24 * 60,
+                        arrivalEpochSeconds = 1_700_000_000L,
+                        lanes = listOf(
+                            CarPlayNavLane(angle = 0, recommended = false),
+                            CarPlayNavLane(angle = 0, recommended = true),
+                        ),
+                    ),
+                ),
+            ),
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+        val nav = state.carPlay.navSync
+        assertTrue(nav.synced)
+        assertTrue(nav.hasRoute)
+        assertEquals("左转", nav.actionText)
+        assertEquals("\u21B0", nav.arrowGlyph)
+        assertEquals("900 m", nav.distanceText)
+        assertEquals("新龙大道辅路", nav.road)
+        assertEquals(2, nav.lanes.size)
+        assertTrue(nav.lanes[1].recommended)
+        assertTrue(nav.remainingText.contains("12 km"))
+        assertTrue(nav.remainingText.contains("24 分钟"))
+    }
+
+    @Test
+    fun `connected carplay without route shows navigation waiting hint`() {
+        val state = HomeUiMapper.map(
+            carSystem = CarSystemInfo(carPlayInfo = CarPlayInfo(isConnection = true)),
+            settings = SettingInfo(),
+            nowMs = now,
+            mediaAccessGranted = true,
+        )
+        val nav = state.carPlay.navSync
+        assertTrue(nav.synced)
+        assertFalse(nav.hasRoute)
+        assertEquals("导航已同步", nav.title)
+        assertTrue(nav.hint.contains("开始导航"))
     }
 }

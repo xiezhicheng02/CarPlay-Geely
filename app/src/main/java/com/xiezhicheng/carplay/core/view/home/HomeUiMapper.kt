@@ -6,6 +6,7 @@ import com.xiezhicheng.carplay.core.model.BluetoothPlayState
 import com.xiezhicheng.carplay.core.model.CarPlayAudioInfo
 import com.xiezhicheng.carplay.core.model.CarPlayConnectionType
 import com.xiezhicheng.carplay.core.model.CarPlayInfo
+import com.xiezhicheng.carplay.core.model.CarPlayNavInfo
 import com.xiezhicheng.carplay.core.model.CarSystemInfo
 import com.xiezhicheng.carplay.core.model.GearPosition
 import com.xiezhicheng.carplay.core.model.Lights
@@ -78,6 +79,7 @@ object HomeUiMapper {
                 displayHeight = carPlay.displayHeight,
                 batteryPercent = carPlay.carPlayPhoneInfo.batteryPercent,
                 isCharging = carPlay.carPlayPhoneInfo.isCharging,
+                nav = carPlay.carPlayNavInfo,
             ),
             music = mapMusic(
                 nowMs = effectiveNowMs,
@@ -196,6 +198,7 @@ object HomeUiMapper {
         displayHeight: Int,
         batteryPercent: Int,
         isCharging: Boolean,
+        nav: CarPlayNavInfo,
     ): CarPlayCardUi {
         val wired = connected && connectionType == CarPlayConnectionType.WIRED_USB
         val wireless = connected && connectionType == CarPlayConnectionType.WIRELESS_BT_WIFI
@@ -242,23 +245,57 @@ object HomeUiMapper {
             } else {
                 "首次无线连接需配对蓝牙与热点，之后自动复用"
             },
-            navSync = if (connected) {
-                NavSyncUi(
-                    title = "导航已同步",
-                    hint = "导航信息会同步到副屏与仪表屏",
-                    synced = true,
-                )
-            } else {
-                NavSyncUi(
+            navSync = when {
+                !connected -> NavSyncUi(
                     title = "导航未同步",
                     hint = "连接 iPhone 后，手机导航会同步到这里，并投送到仪表屏",
                     synced = false,
+                )
+                nav.hasRoute -> {
+                    val move = navMove(nav.maneuverType, nav.drivingSide)
+                    NavSyncUi(
+                        title = nav.road.ifBlank { HomeTexts.navAction(move) },
+                        hint = "",
+                        synced = true,
+                        hasRoute = true,
+                        arrowGlyph = HomeTexts.navArrowGlyph(move),
+                        actionText = HomeTexts.navAction(move),
+                        distanceText = HomeTexts.navDistance(nav.distanceMeters),
+                        road = nav.road,
+                        remainingText = HomeTexts.navRemaining(
+                            meters = nav.remainingMeters ?: 0L,
+                            seconds = nav.remainingSeconds,
+                            arrivalEpochSeconds = nav.arrivalEpochSeconds,
+                        ),
+                        lanes = nav.lanes.map { lane ->
+                            NavLaneUi(glyph = HomeTexts.navLaneGlyph(lane.angle), recommended = lane.recommended)
+                        },
+                    )
+                }
+                else -> NavSyncUi(
+                    title = "导航已同步",
+                    hint = "在 iPhone 地图或导航 App 开始导航后，这里会显示下一步指引",
+                    synced = true,
                 )
             },
             phoneBatteryText = batteryText,
             sessionText = sessionText,
             displayText = displayText,
         )
+    }
+
+    /** Apple RouteGuidanceManeuverType → 首页转向类型（分组沿用旧 DiPlay NavigationWidget）。 */
+    private fun navMove(type: Int?, drivingSide: Int): NavMove = when (type) {
+        1, 20 -> NavMove.LEFT
+        2, 21 -> NavMove.RIGHT
+        47 -> NavMove.SHARP_LEFT
+        48 -> NavMove.SHARP_RIGHT
+        13, 22, 49, 52 -> NavMove.SLIGHT_LEFT
+        14, 23, 50, 53 -> NavMove.SLIGHT_RIGHT
+        4, 18, 19, 26 -> if (drivingSide == 1) NavMove.U_TURN_RIGHT else NavMove.U_TURN_LEFT
+        6, 7, in 28..46 -> NavMove.ROUNDABOUT
+        10, 12, 24, 25, 27 -> NavMove.DESTINATION
+        else -> NavMove.STRAIGHT
     }
 
     /** 本次会话时长：不足 1 小时显示 mm:ss，否则 hh:mm:ss。 */
